@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MPGA System Architecture</title>
-<meta name="claude:search" content="An architecture explainer for a smart irrigation phone app built on soil moisture probes, a Wi-Fi gateway, a cloud decision engine and a smart sprinkler controller. Readers follow a system diagram of the sense and act loops, then sections on hardware, data ingest, overwatering and fault detection, local watering and fertilizer rules, a game-like quest layer, app screens, data model, tech stack and build plan. It looks like an irrigation plan sheet with green zone plots, blue data lines and orange control lines.">
+<meta name="claude:search" content="An architecture plan for a smart irrigation phone app built on soil moisture probes, a Wi-Fi gateway, a decision engine and a sprinkler controller, with a five-day plan for a working demo. Readers see a day-by-day demo schedule, a system diagram of the sense and act loops, then sections on hardware, data ingest, overwatering and fault detection, city watering rules, a game-like quest layer, app screens, data model, tech stack and build plan. It looks like an irrigation plan sheet with green zone plots, blue data lines and orange control lines.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
@@ -86,6 +86,9 @@ nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--panel);outline:2p
 .day time{font:700 15px Archivo,sans-serif;white-space:nowrap;color:var(--water)}
 .day li.act time{color:var(--act)}
 .sample{font-size:14px;color:var(--mute)}
+.days li{grid-template-columns:6.6em minmax(0,1fr)}
+.day li.now{background:var(--leafbg);border-radius:8px;padding-inline:10px;margin-inline:-10px}
+.day li.now time{color:var(--leaf)}
 /* sections */
 .two{display:grid;gap:24px 48px}
 @media(min-width:860px){.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.two.wide-l{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}}
@@ -150,7 +153,7 @@ figcaption{font-size:15px;color:var(--mute);margin-top:6px}
 .tl .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .tl .ticks span:first-child{transform:none}
 .tl .trk{position:relative;height:26px;background:var(--panel);border-radius:6px}
-.tl .bar{position:absolute;top:0;bottom:0;border-radius:6px;background:var(--water)}
+.tl .bar{position:absolute;top:0;bottom:0;border-radius:6px;background:var(--water);min-width:8px}
 .tl .bar.open{background:linear-gradient(90deg,var(--water),color-mix(in srgb,var(--water) 10%,var(--bg)))}
 .tl .lab b{font-family:Archivo,sans-serif;display:block}
 .tl .lab span{font-size:14px;color:var(--mute)}
@@ -168,22 +171,126 @@ footer{font-size:14px;color:var(--mute)}
 <header class="band head">
 <div class="wrap">
 <h1>How the irrigation app works, from soil probe to sprinkler valve</h1>
-<p class="lede">Ecowitt WH51 probes in every zone feed a cloud decision core that weighs moisture against weather and local rules, then adjusts the homeowner's Rachio controller and turns the yard work into quests. Everything that moves water is plain, testable code. Claude writes the explanations, reads the ordinances and answers questions.</p>
+<p class="lede">Soil probes in every zone feed a decision core that weighs moisture against the forecast and Fresno's watering rules, then adjusts the sprinkler controller and turns the yard work into quests. For the Edison High team's working demo on <b>Tuesday, December 15</b>, one laptop runs it all on a simulated yard; the full system is the spring 2027 target.</p>
 <dl class="dec">
 <div><dt>Soil sensor</dt><dd>Ecowitt WH51, 915 MHz</dd></div>
 <div><dt>Sensor hub</dt><dd>Ecowitt Wi‑Fi gateway</dd></div>
-<div><dt>Sprinklers</dt><dd>Rachio API first</dd></div>
-<div><dt>App</dt><dd>iOS + Android</dd></div>
-<div><dt>Users</dt><dd>One homeowner</dd></div>
-<div><dt>Region</dt><dd>United States</dd></div>
+<div><dt>Sprinklers</dt><dd>Mock now, Rachio later</dd></div>
+<div><dt>App</dt><dd>iOS + Android (Expo)</dd></div>
+<div><dt>Launch city</dt><dd>Fresno, California</dd></div>
+<div><dt>Working demo</dt><dd>Tue, Dec 15</dd></div>
 </dl>
-<p class="note"><b>Order the right radio.</b> The WH51 link you sent was the UK shop (868 MHz). A US build needs the 915 MHz North America probes and a US gateway.</p>
+<p class="note"><b>Order today, and order the right radio.</b> The WH51 link you sent was the UK shop (868 MHz). A US build needs the 915 MHz North America probes and a US gateway.</p>
 </div>
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#system">System</a><a href="#hardware">Hardware</a><a href="#data-in">Data in</a><a href="#core">Decision core</a><a href="#sprinklers">Sprinklers</a><a href="#rules">Laws</a><a href="#game">Game</a><a href="#app">App</a><a href="#stack">Data and stack</a><a href="#plan">Build plan</a><a href="#risks">Risks</a>
+<a href="#demo">Demo, Dec 15</a><a href="#system">System</a><a href="#hardware">Hardware</a><a href="#data-in">Data in</a><a href="#core">Decision core</a><a href="#sprinklers">Sprinklers</a><a href="#rules">Laws</a><a href="#game">Game</a><a href="#app">App</a><a href="#stack">Data and stack</a><a href="#plan">Build plan</a><a href="#risks">Risks</a>
 </nav>
+
+<section class="band" id="demo">
+<div class="wrap">
+<h2>Tuesday's demo: a simulated Fresno yard, real Fresno rules, real Claude</h2>
+<p>One laptop runs everything. A simulator stands in for the probes until they arrive and a mock controller stands in for the sprinklers, but the decision core is the real one, so nothing built this week is thrown away. A mentor builds the core; the students own the idea and change content files.</p>
+<div class="two">
+<div>
+<h3>Day by day</h3>
+<ul class="day days">
+<li class="now"><time>Thu Dec 10</time><span>Order the hardware. Set up the repo: server, app, database. Simulator with two weeks of history for four zones.</span></li>
+<li><time>Fri Dec 11</time><span>Decision core: zone model, detectors, planner, Fresno rules check, tested on simulated scenarios. Fresno forecast and ET₀.</span></li>
+<li><time>Sat Dec 12</time><span>App screens: Yard, Zone, Quests, Rules; XP and gallons saved; demo controls.</span></li>
+<li><time>Sun Dec 13</time><span>Claude: explanations, Ask my yard, reading rules from the city's page. Content files ready for the students.</span></li>
+<li><time>Mon Dec 14</time><span>Hook up the gateway if it arrived; live pot test. Students make their changes. Full rehearsal; record a backup video.</span></li>
+<li class="act"><time>Tue Dec 15</time><span>Demo. Dry run in the morning.</span></li>
+</ul>
+</div>
+<div>
+<h3>What the demo shows</h3>
+<ul class="tight">
+<li><b>Yard:</b> four zones with health, XP and level, gallons saved this month.</li>
+<li><b>Zone:</b> moisture chart with its band, runs and rain.</li>
+<li><b>Detectors:</b> watered while wet, soggy, rain plus run, broken head, leak, low battery.</li>
+<li><b>Planner:</b> the real Fresno forecast and Fresno's rules, with an Approve button.</li>
+<li><b>Quests</b> with XP and a few badges.</li>
+<li><b>Rules:</b> Fresno's schedule, and Claude reading it from the city's page live.</li>
+<li><b>Ask my yard:</b> Claude answers from the yard's data.</li>
+<li><b>Live sensor</b> if the hardware arrives: a WH51 in a pot of dry soil. Pour water and the tile turns green.</li>
+</ul>
+</div>
+</div>
+<h3>What's simplified until spring</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Area</th><th>Demo (Dec 15)</th><th>Full system (spring 2027)</th></tr></thead>
+<tbody>
+<tr><td>Sensors</td><td>Simulator; one live WH51 in a pot if it arrives</td><td>WH51 probes in every zone</td></tr>
+<tr><td>Ingest</td><td>Gateway posts straight to the laptop on the same hotspot</td><td>HTTP relay in the cloud</td></tr>
+<tr><td>Backend</td><td>One Node + TypeScript server with SQLite on the laptop</td><td>Supabase and a worker</td></tr>
+<tr><td>Sprinklers</td><td>Mock controller behind the same adapter interface</td><td>Rachio API</td></tr>
+<tr><td>Rules</td><td>Fresno only, hand-entered and checked</td><td>Curated library, many cities</td></tr>
+<tr><td>Users</td><td>One demo yard, no login</td><td>Accounts, row-level security</td></tr>
+<tr><td>App</td><td>Expo Go on phones, the browser on the projector</td><td>iOS and Android builds</td></tr>
+<tr><td>Seasons</td><td>A season switch in the demo controls</td><td>Weekly seasonal engine</td></tr>
+<tr><td>Alerts</td><td>In-app inbox</td><td>Push notifications</td></tr>
+</tbody></table></div>
+<div class="two">
+<div>
+<h3>Fresno's watering rules, as the demo encodes them</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Season</th><th>Odd addresses</th><th>Even addresses</th><th>Never</th></tr></thead>
+<tbody>
+<tr><td>Nov 1 – Mar 31 (now)</td><td>Saturday</td><td>Sunday</td><td>Mon–Fri; <span class="nowrap">9 am – 6 pm</span></td></tr>
+<tr><td>Apr 1 – Oct 31</td><td>Tue, Thu, Sat</td><td>Wed, Fri, Sun</td><td>Mondays; <span class="nowrap">10 am – 6 pm</span></td></tr>
+</tbody></table></div>
+<p>Demo day is a Tuesday in December, so no watering is allowed at all. The app should say so and point to Saturday or Sunday: a good way to show the rules check working.</p>
+<p class="sample">Sources: City of Fresno, <a href="https://www.fresno.gov/news/city-of-fresno-to-begin-one-day-watering-schedule/">winter schedule</a>, <a href="https://www.fresno.gov/news/three-day-watering-schedule-begins-april-1/">summer schedule</a>, <a href="https://www.fresno.gov/wp-content/uploads/2026/03/26April-Insert_ADA-10w1412.pdf">April 2026 bill insert</a>. The winter page (2018) bans watering from 9 am; newer notices say 10 am. The demo uses the stricter 9 am until the city confirms.</p>
+</div>
+<div>
+<h3>Order today</h3>
+<div class="scroll"><table>
+<thead><tr><th>Item</th><th style="text-align:right">Qty</th></tr></thead>
+<tbody>
+<tr><td>Ecowitt GW1100 gateway, US 915 MHz (or GW2000)</td><td style="text-align:right">1</td></tr>
+<tr><td>Ecowitt WH51 soil probe, 915 MHz</td><td style="text-align:right">2–4</td></tr>
+<tr><td>AA batteries, plus spares</td><td style="text-align:right">4+</td></tr>
+<tr><td>Pot of dry potting soil and a cup of water</td><td style="text-align:right">1</td></tr>
+<tr><td>Phone hotspot or travel router, 2.4 GHz</td><td style="text-align:right">1</td></tr>
+</tbody></table></div>
+<p>Pick a US seller that delivers by Saturday. School Wi‑Fi often won't let a device like the gateway join, so the laptop, gateway and phones share the hotspot. If nothing has arrived by Monday, the demo runs fully on simulated data.</p>
+</div>
+</div>
+<div class="two">
+<div>
+<h3>Demo script, about five minutes</h3>
+<ol class="qs">
+<li><b>Yard:</b> Back lawn thirsty, Shrub beds soggy, gallons saved this month.</li>
+<li><b>Rules:</b> "Tuesday in December: no watering in Fresno today. Next: Saturday before 9 am." Then Claude reads the city's page and produces the same rules.</li>
+<li><b>Planner:</b> rain in the forecast (or forced from the demo controls) leads to "Skip Saturday's Front lawn run, saves about 110 gal". Approve; the mock controller logs it; +10 XP.</li>
+<li><b>Fault:</b> a demo control breaks a head in Back lawn; the next run brings no rise; a quest appears with Claude's explanation.</li>
+<li><b>Live sensor:</b> pour water into the pot; the tile turns from Thirsty to Thriving.</li>
+<li><b>Ask:</b> "Why is the shrub bed soggy?" Claude answers from the data.</li>
+</ol>
+<p><b>If something breaks:</b> the simulator covers late hardware, the hotspot covers school Wi‑Fi, and a backup video recorded on Monday covers the rest.</p>
+</div>
+<div>
+<h3>Files the students can change</h3>
+<pre>content/yard.yaml          zones, plants, soil, flow
+content/plants.yaml        how dry each plant may get
+content/quests.yaml        quest titles, steps, XP
+content/badges.yaml        levels and badges
+content/rules/fresno.yaml  Fresno rules with sources
+content/prompts/*.md       what Claude is told
+app/theme.ts               colours, fonts, plant art</pre>
+<p>None of these touch core code, so a typo can't break the planner.</p>
+<h3>Demo stack</h3>
+<ul class="tight">
+<li><code>server/</code>: Node + TypeScript (Hono) with SQLite; gateway posts, the app's API, the simulator and demo controls. The decision core is pure functions, reused unchanged later.</li>
+<li><code>app/</code>: Expo (React Native, TypeScript).</li>
+<li>NWS forecast and Open-Meteo ET₀ for Fresno, no keys needed. Claude API key on the laptop.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
 
 <section class="band" id="system">
 <div class="wrap">
@@ -283,6 +390,7 @@ footer{font-size:14px;color:var(--mute)}
 &amp;freq=915M&amp;model=GW1100B</pre></div>
 <p class="sample">Illustrative; field names vary by firmware. Capture real posts in Phase 0.</p>
 <div class="callout"><p><b>Is plain HTTP a problem?</b> The token is readable on the wire, so the worst case is fake readings for one property. Rotatable tokens, the PASSKEY match, rate limits and plausibility checks cover it, and no personal data travels this path.</p></div>
+<p><b>For the demo:</b> the gateway posts straight to the laptop's address on the shared hotspot, so no relay is needed yet.</p>
 <p><b>Fallback:</b> homeowners who can't set a custom server upload to ecowitt.net and give us an API key; we poll Ecowitt's API over HTTPS every 5 minutes.</p>
 <p><b>Volume:</b> one post per house per minute, about 11,500 readings a day with 8 zones. Keep raw readings 30 days and 15-minute rollups forever.</p>
 </div>
@@ -360,7 +468,7 @@ then: rules check → propose (Advise) or act (Auto)</pre></div>
 <div class="wrap two">
 <div>
 <h2>We adjust the controller's schedule; we never replace it</h2>
-<p>Every brand sits behind one adapter, so the core never knows which controller it's driving. If our cloud goes down, the controller keeps running its own schedule.</p>
+<p>Every brand sits behind one adapter, so the core never knows which controller it's driving. If our cloud goes down, the controller keeps running its own schedule. For the demo a mock controller implements the same interface and logs what a real one would do.</p>
 <div class="scroll"><table>
 <thead><tr><th>Controller</th><th>Plan</th></tr></thead>
 <tbody>
@@ -401,7 +509,7 @@ then: rules check → propose (Advise) or act (Auto)</pre></div>
 <section class="band" id="rules">
 <div class="wrap">
 <h2>Local rules are curated data, checked by a person before they count</h2>
-<p>There's no national database of watering and fertilizer rules, so the app builds one, one area at a time. Launch with one metro area, fully hand-checked.</p>
+<p>There's no national database of watering and fertilizer rules, so the app builds one, one area at a time. It launches with Fresno, fully hand-checked.</p>
 <ol class="steps">
 <li><b>Address</b><span>US Census Geocoder gives state, county and city; you confirm your water provider.</span></li>
 <li><b>Sources</b><span>City and county code, utility restriction pages, district orders, state fertilizer laws.</span></li>
@@ -427,18 +535,18 @@ then: rules check → propose (Advise) or act (Auto)</pre></div>
 </tbody></table></div>
 </div>
 <div>
-<div class="code"><button type="button" data-copy="rule">Copy</button><pre id="rule">id: us-fl-pinellas-fertilizer-summer
-jurisdiction: { type: county, state: FL, name: Pinellas County }
-kind: fertilizer_blackout
-nutrients: [nitrogen, phosphorus]
-window: { from: "06-01", to: "09-30" }
-summary: No fertilizer containing nitrogen or
-  phosphorus on lawns June 1 to September 30.
-source_url: (ordinance link)
-source_quote: (exact sentence)
-verified_at: (date)
-status: approved</pre></div>
-<p class="sample">Illustrative; verify against the ordinance before use.</p>
+<div class="code"><button type="button" data-copy="rule">Copy</button><pre id="rule">id: us-ca-fresno-watering-winter
+jurisdiction: { type: city, state: CA, name: Fresno }
+kind: watering_days
+season: { from: "11-01", to: "03-31" }
+days: { odd: [sat], even: [sun] }
+banned_hours: { from: "09:00", to: "18:00" }
+summary: One day a week. Odd addresses Saturday,
+  even addresses Sunday. No watering 9 am to 6 pm.
+source_url: https://www.fresno.gov/news/city-of-fresno-to-begin-one-day-watering-schedule/
+verified_at: 2026-12-10
+status: needs city confirmation (newer notices say 10 am)</pre></div>
+<p class="sample">Fresno's winter rule as the demo stores it. Fertilizer rules for Fresno still need researching.</p>
 <p>In the app each rule shows a plain summary, its source link, when it was last checked, and a note that it's information, not legal advice.</p>
 </div>
 </div>
@@ -521,7 +629,8 @@ status: approved</pre></div>
 
 <section class="band" id="stack">
 <div class="wrap">
-<h2>One managed backend for the MVP, plus a relay and a worker</h2>
+<h2>One managed backend in spring, plus a relay and a worker</h2>
+<p>The demo runs on one laptop (see Demo, Dec 15). This is the hosted version the same core moves into.</p>
 <div class="two">
 <div>
 <h3>Tech stack</h3>
@@ -574,15 +683,14 @@ docs/              this plan</pre>
 
 <section class="band" id="plan">
 <div class="wrap">
-<h2>Real readings first, rules second, smart features once there's history</h2>
+<h2>A five-day demo, a week of hand-off, then the real system in spring</h2>
 <div class="tl" id="tl">
-<div class="axis"><span></span><div class="ticks"><span style="left:0">Week 0</span><span style="left:25%">6</span><span style="left:50%">12</span><span style="left:75%">18</span><span style="left:100%;transform:translateX(-100%)">24</span></div></div>
-<div class="row"><div class="lab"><b>0. Bench</b><span>2 weeks</span></div><div class="trk"><div class="bar" style="left:0;width:8.3%"></div></div><p class="scope">A gateway and 2–4 WH51 probes (915 MHz), the relay, raw readings in the database, one chart in the app. Two weeks of data from a real yard; capture real posts.</p></div>
-<div class="row"><div class="lab"><b>1. MVP</b><span>6–8 weeks</span></div><div class="trk"><div class="bar" style="left:8.3%;width:33.3%"></div></div><p class="scope">Onboarding, zones, moisture chart with band, device alerts, Rachio run history and skip, weather, detectors O1–O3, tasks and XP.</p></div>
-<div class="row"><div class="lab"><b>2. Rules</b><span>4–6 weeks</span></div><div class="trk"><div class="bar" style="left:41.6%;width:25%"></div></div><p class="scope">Rule schema, first metro curated, compliance on every action, fertilizer calendar, Claude explanations.</p></div>
-<div class="row"><div class="lab"><b>3. Smarts</b><span>ongoing</span></div><div class="trk"><div class="bar open" style="left:66.6%;width:33.4%"></div></div><p class="scope">Fault detectors F1–F3, seasonal engine, Auto mode, Ask chat, badges and seasonal quests, Hydrawise.</p></div>
+<div class="axis"><span></span><div class="ticks"><span style="left:0">Dec 10</span><span style="left:30.8%">Feb 1</span><span style="left:65.1%">Apr 1</span><span style="left:100%;transform:translateX(-100%)">May 31</span></div></div>
+<div class="row"><div class="lab"><b>Demo</b><span>Dec 10–15</span></div><div class="trk"><div class="bar" style="left:0;width:2.9%;background:var(--act)"></div></div><p class="scope">Simulated Fresno yard, real decision core, Fresno rules, quests, Claude features, mock controller; live probe if it arrives.</p></div>
+<div class="row"><div class="lab"><b>Hand-off</b><span>Dec 16–23</span></div><div class="trk"><div class="bar" style="left:3.5%;width:4.7%"></div></div><p class="scope">Fix what the demo showed. Students learn the code and content files. README. Prepare whatever the challenge submission needs.</p></div>
+<div class="row"><div class="lab"><b>Spring</b><span>Jan–May 2027, lighter support</span></div><div class="trk"><div class="bar open" style="left:14.5%;width:85.5%"></div></div><p class="scope">Probes in a real yard for weeks, a real Rachio, hosted backend and relay, accounts, seasonal engine, detectors F3 and F4, fertilizer rules, push notifications.</p></div>
 </div>
-<p class="sample">Rough lengths for a small team.</p>
+<p class="sample">Follows the mentoring calendar: most work 7–23 December, lighter support through spring 2027.</p>
 </div>
 </section>
 
@@ -602,17 +710,17 @@ docs/              this plan</pre>
 <div>
 <h2>Open questions for you</h2>
 <ol class="qs">
-<li>Which city or metro area launches first?</li>
-<li>Which sprinkler controller do you and your test users have? Rachio is assumed.</li>
-<li>How many zones are in the test yard, and what's planted in each?</li>
+<li>Is the sample yard a real place, a home or Edison High's landscaping? What zones and plants does it have?</li>
+<li>Will the demo run on school Wi‑Fi, or can we bring a hotspot?</li>
 <li>What's the app called?</li>
-<li>Does any test controller have a flow meter? It turns on detector F4.</li>
+<li>What does the challenge submission need, and when is it due?</li>
+<li>When a real controller comes in, will it be a Rachio, and does it have a flow meter?</li>
 </ol>
 </div>
 </div>
 </section>
 
-<footer class="band"><div class="wrap">Draft v0.1, 10 December 2026. The same plan as text is in <code>docs/ARCHITECTURE.md</code> in the MPGA repository.</div></footer>
+<footer class="band"><div class="wrap">Draft v0.2, 10 December 2026. Edison High School team, NSF-funded AI mentoring project. The same plan as text is in <code>docs/ARCHITECTURE.md</code> in the MPGA repository.</div></footer>
 
 <script>
 {

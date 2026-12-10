@@ -1,6 +1,108 @@
-# MPGA: system architecture (draft v0.1)
+# MPGA: system architecture (draft v0.2)
 
-Status: draft for discussion, 10 Dec 2026. A visual version of this document is in [`architecture.html`](architecture.html).
+Status: draft, 10 Dec 2026. This is the Edison High School team's project in the NSF-funded AI mentoring program. **A working demo is due Tuesday, 15 December 2026.** Section 0 is the demo plan; sections 1–13 describe the full system, which is the spring 2027 target. A visual version is in [`architecture.html`](architecture.html).
+
+## 0. Demo by Tuesday, December 15
+
+A mentor builds the core; the students own the idea and make small changes through content files. The demo runs on one laptop for a sample Fresno yard. A simulator stands in for the probes until they arrive, and a mock controller stands in for the sprinklers. The decision core is the real one, so nothing built this week is thrown away.
+
+### What the demo shows
+
+- **Yard:** four zones with health states, XP and level, gallons saved this month
+- **Zone:** moisture chart with the zone's band, runs and rain
+- **Detectors** on the data: watered while wet (O1), soggy (O2), rain plus run (O3), no response after a run (F1, broken head), wet with no run (F2, leak), low battery (D2)
+- **Planner** using the real Fresno forecast and Fresno's watering rules, with an Approve button
+- **Quests** with XP and a few badges
+- **Rules:** Fresno's schedule, plus Claude reading the rules out of the city's web page live
+- **Ask my yard:** Claude answers questions from the yard's data
+- **Mock controller** that logs what a real one would do
+- **Live sensor**, if the hardware arrives: a WH51 in a pot of dry soil; pour water and watch the tile turn green
+
+### What's simplified for the demo
+
+| Area | Demo (Dec 15) | Full system (spring 2027) |
+|---|---|---|
+| Sensors | Simulator; one live WH51 in a pot if it arrives | WH51 probes in every zone |
+| Ingest | Gateway posts straight to the laptop on the same hotspot | HTTP relay in the cloud |
+| Backend | One Node + TypeScript server with SQLite on the laptop | Supabase + worker |
+| Sprinklers | Mock controller behind the same adapter interface | Rachio API |
+| Rules | Fresno only, hand-entered and checked | Curated library, many cities |
+| Users | One demo yard, no login | Accounts, row-level security |
+| App | Expo: Expo Go on phones, browser on the projector | iOS and Android builds |
+| Seasons | A season switch in the demo controls | Weekly seasonal engine |
+| Alerts | In-app inbox | Push notifications |
+
+### Order today
+
+| Item | Qty | Note |
+|---|---|---|
+| Ecowitt GW1100 gateway, US 915 MHz (or GW2000) | 1 | Band must match the probes |
+| Ecowitt WH51 soil probe, 915 MHz | 2–4 | One for the live pot, the rest for a real zone later |
+| AA batteries | 4+ | Plus spares on demo day |
+| Pot of dry potting soil, a cup of water | 1 | The live moment |
+| Phone hotspot or travel router (2.4 GHz) | 1 | School Wi‑Fi often won't let a device like the gateway join |
+
+Pick a US seller that delivers by Saturday, Dec 12. If it hasn't arrived by Monday, the demo runs fully on simulated data and nothing else changes.
+
+### Fresno's watering rules, as the demo encodes them
+
+| Season | Odd-numbered addresses | Even-numbered addresses | Never |
+|---|---|---|---|
+| Nov 1 – Mar 31 (now) | Saturday | Sunday | Monday–Friday; 9 am – 6 pm |
+| Apr 1 – Oct 31 | Tue, Thu, Sat | Wed, Fri, Sun | Mondays; 10 am – 6 pm |
+
+Sources: City of Fresno, [one-day winter schedule](https://www.fresno.gov/news/city-of-fresno-to-begin-one-day-watering-schedule/) and [three-day summer schedule](https://www.fresno.gov/news/three-day-watering-schedule-begins-april-1/); the city's [April 2026 bill insert](https://www.fresno.gov/wp-content/uploads/2026/03/26April-Insert_ADA-10w1412.pdf) repeats the summer schedule. The winter page (2018) bans watering from 9 am; newer notices say 10 am. The demo uses the stricter 9 am until the city's water conservation team confirms.
+
+Demo day is a Tuesday in December, so no watering is allowed that day. The app should say so and point to Saturday or Sunday, which shows the rules check working.
+
+### Day by day
+
+| Day | Work |
+|---|---|
+| Thu Dec 10 | Order hardware. Set up the repo: server, app, SQLite schema. Simulator with two weeks of history for four zones. |
+| Fri Dec 11 | Decision core: zone model, detectors, planner, Fresno rules check, tested on simulated scenarios. Fresno forecast (NWS) and ET₀ (Open-Meteo). |
+| Sat Dec 12 | App screens: Yard, Zone, Quests, Rules; XP and gallons saved; demo controls. |
+| Sun Dec 13 | Claude: explanations, Ask my yard, reading rules from the city's page. Content files ready for the students. |
+| Mon Dec 14 | Hook up the gateway if it arrived; live pot test. Students make their changes. Full rehearsal; record a backup video. |
+| Tue Dec 15 | Demo. Dry run in the morning. |
+
+### Demo stack
+
+- `server/`: Node + TypeScript (Hono) with SQLite. `POST /e/:token` takes gateway posts; `/api/*` serves the app; the simulator and demo controls live here too. The decision core is pure functions in `server/src/core`, reused unchanged later.
+- `app/`: Expo (React Native, TypeScript). Expo Go on phones, the browser on the projector.
+- Weather: NWS forecast and Open-Meteo ET₀ for Fresno; neither needs a key.
+- Claude API: key on the laptop in an environment variable; model `claude-opus-5-5`.
+- On demo day the laptop, the gateway and the phones all join the same hotspot.
+
+### Files the students can change
+
+None of these need core code:
+
+```
+content/yard.yaml          the sample yard: zone names, plants, soil, sprinkler flow
+content/plants.yaml        plant types and how dry each may get
+content/quests.yaml        quest titles, steps, XP
+content/badges.yaml        levels and badges
+content/rules/fresno.yaml  Fresno's watering rules with source links
+content/prompts/*.md       what Claude is told when it explains or chats
+app/theme.ts               colours, fonts, plant art
+```
+
+### Demo script (about five minutes)
+
+1. **Yard:** four zones; Back lawn thirsty, Shrub beds soggy; gallons saved this month.
+2. **Rules:** "It's Tuesday in December: no watering in Fresno today. Next: Saturday before 9 am." Then Claude reads the city's page and produces the same rules.
+3. **Planner:** rain in the forecast (or forced from the demo controls) leads to "Skip Saturday's Front lawn run, saves about 110 gal". Approve; the mock controller logs the skip; +10 XP.
+4. **Fault:** a demo control breaks a head in Back lawn; the next run produces no rise; a quest appears with Claude's explanation.
+5. **Live sensor:** pour water into the pot; the tile turns from Thirsty to Thriving.
+6. **Ask:** "Why is the shrub bed soggy?" Claude answers from the data.
+
+### Demo-day risks
+
+- **Hardware late:** the simulator covers everything.
+- **School Wi‑Fi:** bring the hotspot; test in the room on Monday if possible.
+- **No internet:** Claude and the forecast need it. Cache the last forecast; keep the backup video ready.
+- **Live glitch:** play the backup video recorded on Monday.
 
 ## 1. Summary
 
@@ -26,10 +128,11 @@ From those it:
 |---|---|
 | Soil sensor | Ecowitt WH51, **North America 915 MHz** version, at least one per zone |
 | Sensor hub | Ecowitt Wi‑Fi gateway (GW1100 or GW2000: up to 16 WH51 each) |
-| Sprinkler control | Existing smart controllers through their cloud APIs; **Rachio first** |
+| Sprinkler control | Existing smart controllers through their cloud APIs; **Rachio first** (mock controller for the demo) |
 | App | Phone app, iOS and Android (React Native + Expo) |
 | Users | One homeowner per property |
-| Region | United States |
+| Region | United States; launch city **Fresno, California** |
+| Builders | A mentor builds the core; Edison High students own the idea and edit content files |
 
 > The WH51 link shared was the UK shop, which defaults to the 868 MHz European version. A US build needs the **915 MHz** probes and a US gateway; the radio bands must match.
 
@@ -301,24 +404,25 @@ There is no national database of local watering and fertilizer rules, so we buil
 | `fertilizer_buffer` | Distance from water bodies |
 | `weather_ban` | No fertilizer when heavy rain is forecast |
 
-Example (illustrative; verify against the ordinance before use):
+Example, Fresno's winter rule as the demo stores it:
 
 ```yaml
-id: us-fl-pinellas-fertilizer-summer
-jurisdiction: { type: county, state: FL, name: Pinellas County }
-kind: fertilizer_blackout
-nutrients: [nitrogen, phosphorus]
-window: { from: "06-01", to: "09-30" }
-summary: No fertilizer containing nitrogen or phosphorus on lawns June 1 to September 30.
-source_url: <ordinance URL>
-source_quote: <exact sentence>
-verified_at: <date>
-status: approved
+id: us-ca-fresno-watering-winter
+jurisdiction: { type: city, state: CA, name: Fresno }
+kind: watering_days
+season: { from: "11-01", to: "03-31" }
+days: { odd: [sat], even: [sun] }
+banned_hours: { from: "09:00", to: "18:00" }
+summary: One day a week. Odd addresses Saturday, even addresses Sunday. No watering 9 am to 6 pm.
+source_url: https://www.fresno.gov/news/city-of-fresno-to-begin-one-day-watering-schedule/
+source_quote: Outdoor watering is not allowed Mondays through Fridays or between the hours of 9 a.m. and 6 p.m. on any day.
+verified_at: 2026-12-10
+status: needs city confirmation (newer notices start the ban at 10 am)
 ```
 
 In the app each rule shows a plain summary, its source link, when it was last verified, and the note that it is information, not legal advice.
 
-**Launch with one metro area, fully hand-checked, before expanding.**
+**Launch with Fresno, fully hand-checked, before expanding.** Fertilizer rules for Fresno still need researching; they are not in the demo.
 
 ## 8. Game layer
 
@@ -405,14 +509,13 @@ docs/                this document
 
 ## 12. Build plan
 
-Durations are rough guesses for a small team.
+The phases follow the mentoring calendar: most of the work happens 7–23 December, with lighter support through spring 2027.
 
-| Phase | Scope | Rough length |
+| Phase | When | Scope |
 |---|---|---|
-| 0. Bench | Buy a gateway and 2–4 WH51 (915 MHz). Relay, raw readings in the database, one chart in the app. Probes in a real yard for two weeks; capture real payloads. | 2 weeks |
-| 1. MVP | Onboarding, zones, moisture chart with band, device-health alerts, Rachio run history and skip, weather, detectors O1–O3, tasks and XP v1 | 6–8 weeks |
-| 2. Rules | Rule schema, first metro curated, compliance on every action, fertilizer calendar, Claude explanations | 4–6 weeks |
-| 3. Smarts | Fault detectors F1–F3 (need run history), seasonal engine, Auto mode, Ask chat, badges and seasonal quests, Hydrawise | ongoing |
+| Demo | Dec 10–15 | Section 0 |
+| Hand-off | Dec 16–23 | Fix what the demo showed. Students learn the code and the content files. README. Prepare whatever the challenge submission needs. |
+| Spring | Jan–May 2027 | Real probes in a real yard for weeks; real Rachio; hosted backend (Supabase and the relay); accounts; seasonal engine; detectors F3 and F4; fertilizer rules; push notifications |
 
 ## 13. Risks and open questions
 
@@ -427,8 +530,8 @@ Durations are rough guesses for a small team.
 
 ### Open questions
 
-1. Which city or metro area launches first?
-2. Which sprinkler controller do you and your test users have? (Rachio assumed.)
-3. How many zones in the test yard, and what is planted in each?
-4. App name and branding?
-5. Does any test controller have a flow meter? (Enables detector F4.)
+1. Is the sample yard a real place (a home, or the landscaping at Edison High)? What zones and plants does it have?
+2. Will the demo run on school Wi‑Fi, or can we bring a hotspot?
+3. What's the app called?
+4. What does the challenge submission need, and when is it due?
+5. When a real controller is added, will it be a Rachio? Does it have a flow meter? (Enables detector F4.)
