@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MPGA System Architecture</title>
+<meta name="claude:search" content="An architecture explainer for a smart irrigation phone app built on soil moisture probes, a Wi-Fi gateway, a cloud decision engine and a smart sprinkler controller. Readers follow a system diagram of the sense and act loops, then sections on hardware, data ingest, overwatering and fault detection, local watering and fertilizer rules, a game-like quest layer, app screens, data model, tech stack and build plan. It looks like an irrigation plan sheet with green zone plots, blue data lines and orange control lines.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical plan a small team will build from
+   IDEA an irrigation plan sheet: zone plots, a main line, valves, a title block
+   PICTURE the whole system as two loops: readings flow in (blue), decisions flow out to the valves (orange)
+   COLOUR white sheet, leaf green for plots, water blue for data, valve orange for anything that moves water
+   TYPE Archivo for titles and labels, Source Sans 3 for text
+   LAYOUT title and decisions across the top, the diagram full width under it; on phones a tall version of the same diagram */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1714);--ink:light-dark(#13201a,#e6efe9);--mute:light-dark(#4d5d55,#a3b3ab);--rule:light-dark(#d9e1dc,#27362f);--panel:light-dark(#f3f6f4,#15211c);--leaf:light-dark(#2f7d32,#73c476);--leafbg:light-dark(#eaf4e7,#13241a);--water:light-dark(#0b63c4,#62aef7);--waterbg:light-dark(#e8f1fb,#0f1e2c);--soilbg:light-dark(#f6efe7,#221b15);--act:light-dark(#cf4a10,#ff8d57);--warn:light-dark(#a86a12,#f0b54a)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,system-ui,sans-serif;line-height:1.08;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,50px);font-weight:800;max-width:20ch}
+h2{font-size:clamp(26px,3vw,34px);font-weight:800;margin-bottom:12px;max-width:30ch}
+h3{font-size:19px;font-weight:700;margin:22px 0 8px}
+p{margin:0 0 12px;max-width:68ch}
+a{color:var(--water)}
+code{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.band+.band{border-top:1px solid var(--rule)}
+.head{background:var(--leafbg);padding-bottom:28px}
+.lede{font-size:19px;max-width:62ch;margin-top:14px}
+.dec{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:8px;margin:24px 0 10px}
+.dec div{background:var(--bg);border:1px solid var(--rule);border-radius:10px;padding:10px 14px}
+.dec dt{font-size:14px;color:var(--mute)}
+.dec dd{margin:0;font-weight:700;font-family:Archivo,sans-serif}
+.note{font-size:15px;color:var(--mute);margin:8px 0 0}
+.note b{color:var(--act)}
+nav.scroll{display:flex;gap:4px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--rule);background:var(--bg);scrollbar-width:thin}
+nav.scroll a{flex:none;padding:8px 12px;border-radius:999px;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px;min-height:40px;display:flex;align-items:center}
+nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--panel);outline:2px solid var(--water);outline-offset:-2px}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+/* system diagram */
+.sys svg{display:block;width:100%;height:auto}
+.sys .sys-tall{max-width:440px}
+.sys .sys-wide{display:none}
+.bd.yd{fill:var(--leafbg)}.bd.hs{fill:var(--soilbg)}.bd.cl{fill:var(--waterbg)}.bd.ph{fill:var(--panel)}
+.bn{font:800 16px Archivo,sans-serif;fill:var(--ink)}
+.bx rect{fill:var(--bg);stroke:var(--ink);stroke-width:1.2}
+.bx.a rect{stroke:var(--act);stroke-width:2.2}
+.bt{font:700 14px Archivo,sans-serif;fill:var(--ink)}
+.sys-tall .bt{font-size:15px}
+.bs{font:400 12.5px "Source Sans 3",sans-serif;fill:var(--mute)}
+.sys-tall .bs{font-size:13px}
+.pl rect{fill:color-mix(in srgb,var(--leaf) 15%,var(--bg));stroke:var(--leaf);stroke-width:1.5}
+.pr rect{fill:var(--ink)}
+.pr path{fill:none;stroke:var(--water);stroke-width:1.6;stroke-linecap:round}
+.ln{fill:none;stroke-width:2.2;stroke-linejoin:round}
+.ln.s{stroke:var(--water)}.ln.a{stroke:var(--act)}.ln.r{stroke:var(--water);stroke-dasharray:5 5}
+.mk-s{fill:var(--water)}.mk-a{fill:var(--act)}
+.lb{font:600 12.5px "Source Sans 3",sans-serif;fill:var(--ink)}
+.sys-tall .lb{font-size:13px}
+.core>rect{fill:var(--bg);stroke:var(--water);stroke-width:2.2}
+.chip rect{fill:color-mix(in srgb,var(--water) 13%,var(--bg))}
+.chip text{font:600 12.5px "Source Sans 3",sans-serif;fill:var(--ink);text-anchor:middle}
+.sys-tall .chip text{font-size:13.5px}
+.phb{fill:var(--ink)}.phs{fill:var(--bg)}
+.t-ok{fill:color-mix(in srgb,var(--leaf) 30%,var(--bg))}.t-dry{fill:color-mix(in srgb,var(--warn) 30%,var(--bg))}.t-wet{fill:color-mix(in srgb,var(--water) 30%,var(--bg))}
+.btn-a{fill:var(--act)}.btxt{font:700 12px Archivo,sans-serif;fill:#fff;text-anchor:middle}
+.xp-t{fill:var(--rule)}.xp-f{fill:var(--leaf)}
+.qc{fill:none;stroke:var(--act);stroke-width:1.5}
+.sysgrid{display:grid;gap:28px 44px;margin-top:22px}
+.loops{display:grid;gap:20px}
+.loop h3{margin-top:0;display:flex;align-items:center;gap:10px}
+.sw{width:28px;height:0;border-top:3px solid;flex:none}
+.sw.s{border-color:var(--water)}.sw.a{border-color:var(--act)}.sw.d{border-color:var(--mute);border-top-style:dashed}
+.loop ol{margin:0;padding-left:22px}
+.loop li{margin-bottom:6px}
+@media(min-width:640px) and (max-width:1099px){.sysgrid{grid-template-columns:minmax(0,420px) minmax(0,1fr)}}
+@media(min-width:1100px){.sys .sys-wide{display:block}.sys .sys-tall{display:none}.loops{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.day{list-style:none;margin:0;padding:0}
+.day li{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--rule)}
+.day time{font:700 15px Archivo,sans-serif;white-space:nowrap;color:var(--water)}
+.day li.act time{color:var(--act)}
+.sample{font-size:14px;color:var(--mute)}
+/* sections */
+.two{display:grid;gap:24px 48px}
+@media(min-width:860px){.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.two.wide-l{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}}
+table{border-collapse:collapse;width:100%;font-size:15.5px;margin:8px 0 16px}
+th{text-align:left;font:700 14px Archivo,sans-serif;color:var(--mute);padding:8px 10px;border-bottom:2px solid var(--ink)}
+td{padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+td:first-child{font-weight:600}
+tr.grp td{background:var(--panel);font:700 14px Archivo,sans-serif;color:var(--ink);padding:6px 10px}
+.id{font:700 13px Archivo,sans-serif;color:var(--water);white-space:nowrap}
+.nowrap{white-space:nowrap}
+.scroll{overflow-x:auto}
+pre{overflow-x:auto;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;margin:0;font:13.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+.code{position:relative;margin:8px 0 18px}
+.code button{position:absolute;top:8px;right:8px;font:600 14px "Source Sans 3",sans-serif;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:8px;padding:6px 12px;min-height:36px;cursor:pointer}
+.code button:focus-visible{outline:2px solid var(--water)}
+.callout{border-left:4px solid var(--act);background:var(--panel);padding:12px 16px;border-radius:0 10px 10px 0;margin:12px 0 16px}
+.callout p:last-child{margin:0}
+ul.tight{margin:0 0 12px;padding-left:20px}
+ul.tight li{margin-bottom:6px}
+.fig{position:relative;min-height:330px;margin:6px 0 4px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:600 13px "Source Sans 3",sans-serif;fill:var(--mute)}
+.fig .lbl{fill:var(--ink)}
+figure{margin:0}
+figcaption{font-size:15px;color:var(--mute);margin-top:6px}
+.steps{list-style:none;display:flex;flex-wrap:wrap;gap:10px;padding:0;margin:10px 0 18px}
+.steps li{flex:1 1 9.5em;background:var(--waterbg);border-radius:10px;padding:12px 14px;position:relative}
+.steps li b{display:block;font-family:Archivo,sans-serif}
+.steps li.hum{background:color-mix(in srgb,var(--act) 14%,var(--bg))}
+.steps li span{font-size:15px;color:var(--mute)}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px;margin:10px 0 16px}
+.modes div{border:1px solid var(--rule);border-radius:12px;padding:14px 16px}
+.modes b{font-family:Archivo,sans-serif;font-size:17px;display:block;margin-bottom:4px}
+/* phone mock */
+.phone{width:min(100%,330px);margin:0 auto;background:var(--ink);border-radius:38px;padding:12px}
+.scr{background:var(--bg);border-radius:28px;padding:22px 16px 18px}
+.ph-top{display:flex;justify-content:space-between;align-items:baseline}
+.ph-top b{font:800 24px Archivo,sans-serif}
+.ph-top span{font-size:14px;color:var(--mute)}
+.xpbar{height:10px;border-radius:5px;background:var(--rule);margin:10px 0 4px;overflow:hidden}
+.xpbar i{display:block;height:100%;width:64%;background:var(--leaf)}
+.xpn{font-size:14px;color:var(--mute);margin:0 0 14px}
+.zones{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.z{border-radius:14px;padding:10px 12px;min-height:74px}
+.z b{display:block;font:700 15px Archivo,sans-serif}
+.z span{font-size:14px}
+.z.ok{background:color-mix(in srgb,var(--leaf) 22%,var(--bg))}
+.z.dry{background:color-mix(in srgb,var(--warn) 26%,var(--bg))}
+.z.wet{background:color-mix(in srgb,var(--water) 22%,var(--bg))}
+.q{border:2px solid var(--act);border-radius:14px;padding:12px;margin-top:12px;font-size:15px;line-height:1.4}
+.q b{display:block;font:700 15px Archivo,sans-serif;color:var(--act);margin-bottom:2px}
+.q.plain{border-color:var(--rule)}
+.q.plain b{color:var(--water)}
+.pbtn{display:inline-block;margin-top:8px;background:var(--act);color:#fff;font:700 14px Archivo,sans-serif;border-radius:999px;padding:8px 16px}
+.tabs{display:flex;justify-content:space-between;margin-top:16px;padding-top:10px;border-top:1px solid var(--rule);font-size:13px;color:var(--mute)}
+.tabs span:first-child{color:var(--ink);font-weight:700}
+/* timeline */
+.tl{margin:12px 0 8px}
+.tl .axis,.tl .row{display:grid;grid-template-columns:minmax(7em,13em) minmax(0,1fr);gap:14px;align-items:center}
+.tl .row{padding:10px 0;border-top:1px solid var(--rule)}
+.tl .ticks{position:relative;height:20px;font-size:13px;color:var(--mute)}
+.tl .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.tl .ticks span:first-child{transform:none}
+.tl .trk{position:relative;height:26px;background:var(--panel);border-radius:6px}
+.tl .bar{position:absolute;top:0;bottom:0;border-radius:6px;background:var(--water)}
+.tl .bar.open{background:linear-gradient(90deg,var(--water),color-mix(in srgb,var(--water) 10%,var(--bg)))}
+.tl .lab b{font-family:Archivo,sans-serif;display:block}
+.tl .lab span{font-size:14px;color:var(--mute)}
+.tl .scope{grid-column:2;font-size:15px;margin-top:4px}
+ol.qs{padding-left:22px;margin:0}
+ol.qs li{margin-bottom:8px}
+footer{font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:14px}th,td{padding:7px 6px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:10px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);font:700 13px Archivo,sans-serif;color:var(--mute)}.stack tr.grp td{display:block}.stack tr.grp td::before{content:none}.tl .axis,.tl .row{grid-template-columns:minmax(0,1fr)}.tl .axis>span{display:none}.tl .scope{grid-column:1}}
+@media(prefers-reduced-motion:no-preference){.ln.r{animation:flow 1.6s linear infinite}@keyframes flow{to{stroke-dashoffset:-20}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band head">
+<div class="wrap">
+<h1>How the irrigation app works, from soil probe to sprinkler valve</h1>
+<p class="lede">Ecowitt WH51 probes in every zone feed a cloud decision core that weighs moisture against weather and local rules, then adjusts the homeowner's Rachio controller and turns the yard work into quests. Everything that moves water is plain, testable code. Claude writes the explanations, reads the ordinances and answers questions.</p>
+<dl class="dec">
+<div><dt>Soil sensor</dt><dd>Ecowitt WH51, 915 MHz</dd></div>
+<div><dt>Sensor hub</dt><dd>Ecowitt Wi‑Fi gateway</dd></div>
+<div><dt>Sprinklers</dt><dd>Rachio API first</dd></div>
+<div><dt>App</dt><dd>iOS + Android</dd></div>
+<div><dt>Users</dt><dd>One homeowner</dd></div>
+<div><dt>Region</dt><dd>United States</dd></div>
+</dl>
+<p class="note"><b>Order the right radio.</b> The WH51 link you sent was the UK shop (868 MHz). A US build needs the 915 MHz North America probes and a US gateway.</p>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#system">System</a><a href="#hardware">Hardware</a><a href="#data-in">Data in</a><a href="#core">Decision core</a><a href="#sprinklers">Sprinklers</a><a href="#rules">Laws</a><a href="#game">Game</a><a href="#app">App</a><a href="#stack">Data and stack</a><a href="#plan">Build plan</a><a href="#risks">Risks</a>
+</nav>
+
+<section class="band" id="system">
+<div class="wrap">
+<h2>Two loops: readings flow in, decisions flow back to the valves</h2>
+<div class="sysgrid">
+<figure class="sys">
+<svg class="sys-wide" id="sysWide" viewBox="0 0 1200 600" role="img" aria-label="System diagram, wide. Probes in four yard zones radio a gateway in the house, which posts readings to a cloud relay, database and decision core fed by weather, local rules and Claude. The core sends alerts and tasks to the phone, takes approvals back, and sends skip or adjust commands through an adapter to the Rachio controller, which opens the valves."></svg>
+<svg class="sys-tall" id="sysTall" viewBox="0 0 400 1080" role="img" aria-label="System diagram, tall. Yard probes radio the house gateway, which posts to the cloud relay and database; the decision core also takes weather, rules and Claude; it alerts the phone, takes approvals, and sends commands through the adapter to the Rachio controller, which opens the valves."></svg>
+</figure>
+<div class="loops">
+<div class="loop">
+<h3><span class="sw s"></span>Sense loop</h3>
+<ol>
+<li>Each WH51 probe radios moisture and battery about every 70 seconds.</li>
+<li>The gateway posts every channel to our ingest relay once a minute.</li>
+<li>The relay checks the property token and gateway ID, drops impossible values, and stores the rest.</li>
+<li>The decision core compares each zone with its learned band, the forecast and the last sprinkler runs.</li>
+</ol>
+</div>
+<div class="loop">
+<h3><span class="sw a"></span>Act loop</h3>
+<ol>
+<li>The planner proposes a change: skip, shorten, lengthen, or cycle-and-soak.</li>
+<li>The compliance check blocks anything local rules forbid.</li>
+<li>The homeowner approves in the app (or Auto mode applies it).</li>
+<li>The adapter calls the Rachio API; the controller opens the valves.</li>
+<li>The probes confirm the water arrived. If it didn't, that becomes a quest.</li>
+</ol>
+</div>
+<div class="loop">
+<h3>A normal day</h3>
+<ul class="day">
+<li><time>Every min</time><span>Readings arrive; device checks run (probe silent, battery low, wet with no run).</span></li>
+<li class="act"><time>5:40 am</time><span>Rachio runs Back lawn for 12 min on its own schedule; a webhook tells us.</span></li>
+<li><time>7:20 am</time><span>Response check: Back lawn rose 1.5 points, expected about 11. Second miss in a row, so a quest appears: check the heads, +100 XP.</span></li>
+<li><time>9:00 pm</time><span>Planner: 0.4 in of rain forecast, Front lawn will stay above its refill level. Proposal: skip tomorrow's run, saves about 110 gal.</span></li>
+<li class="act"><time>9:05 pm</time><span>You tap Approve; the run is skipped on Rachio. +10 XP.</span></li>
+</ul>
+<p class="sample">Sample day with example numbers.</p>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="hardware">
+<div class="wrap two wide-l">
+<div>
+<h2>One WH51 per zone, one gateway per house</h2>
+<p>The WH51 is a capacitive probe that pushes into the soil. It only measures moisture, so the design learns each zone's own wet and dry levels instead of trusting the raw percentage.</p>
+<div class="scroll"><table>
+<thead><tr><th>Spec</th><th>WH51 (Ecowitt product page, Dec 2026)</th></tr></thead>
+<tbody>
+<tr><td>Measures</td><td>Soil moisture only, 0–100 %, 1 % steps. No temperature, no EC (salts or nutrients).</td></tr>
+<tr><td>Updates</td><td>About every 70 s</td></tr>
+<tr><td>Power</td><td>1 × AA (not included); battery life not stated, so we watch voltage</td></tr>
+<tr><td>Weather</td><td>IP66</td></tr>
+<tr><td>Radio</td><td><span class="nowrap">915 MHz</span> North America, <span class="nowrap">868 MHz</span> Europe, <span class="nowrap">433 MHz</span> Oceania</td></tr>
+<tr><td>Hub</td><td>Needs a gateway or console, e.g. GW1100, GW1200, GW2000, GW3000</td></tr>
+<tr><td>Per gateway</td><td>GW1100 and GW2000: up to 16 WH51. Channels are given out in power-on order.</td></tr>
+<tr><td>Range</td><td>Not stated. Test to the farthest zone in Phase 0.</td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h3>What that changes in the design</h3>
+<ul class="tight">
+<li><b>Channel order matters.</b> Onboarding has you power probes on one at a time; the app watches which channel appears and binds it to the zone you're standing in.</li>
+<li><b>One probe speaks for a whole zone.</b> Push it to root depth in a typical spot inside spray coverage, away from downspouts, edges and paving. Big or mixed-sun zones get two probes, averaged.</li>
+<li><b>The percentage is relative.</b> Each zone learns its "full" level (the plateau after a deep watering, about field capacity) and its "refill" level from data.</li>
+<li><b>No nutrient reading.</b> Fertilizer features run on local rules, the calendar and what you log. A soil EC probe can come later.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" id="data-in">
+<div class="wrap two">
+<div>
+<h2>The gateway speaks plain HTTP, so a small relay takes the readings</h2>
+<p>In the WS View Plus app the homeowner points the gateway's <b>Customized</b> upload (Ecowitt protocol) at us. Our app shows these values with copy buttons:</p>
+<div class="scroll"><table>
+<thead><tr><th>Setting</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Server</td><td><code>ingest.&lt;our-domain&gt;</code></td></tr>
+<tr><td>Path</td><td><code>/e/&lt;property-token&gt;</code> (one per property, can be rotated)</td></tr>
+<tr><td>Port</td><td>80</td></tr>
+<tr><td>Interval</td><td>60 s</td></tr>
+</tbody></table></div>
+<p>The custom upload can't use HTTPS, so it can't post straight to Supabase Edge Functions or Cloud Run. The relay accepts HTTP on port 80 and forwards over HTTPS. It checks the token and the gateway's <code>PASSKEY</code>, parses <code>soilmoistureN</code> and <code>soilbattN</code>, rejects values outside 0–100 or jumps over 40 points in a minute, and answers 200 fast.</p>
+</div>
+<div>
+<h3>What a post looks like</h3>
+<div class="code"><button type="button" data-copy="payload">Copy</button><pre id="payload">PASSKEY=1A2B...&amp;stationtype=GW1100B_V2.3.4
+&amp;dateutc=2026-12-10+15:04:05
+&amp;soilmoisture1=34&amp;soilbatt1=1.5
+&amp;soilmoisture2=28&amp;soilbatt2=1.4
+&amp;freq=915M&amp;model=GW1100B</pre></div>
+<p class="sample">Illustrative; field names vary by firmware. Capture real posts in Phase 0.</p>
+<div class="callout"><p><b>Is plain HTTP a problem?</b> The token is readable on the wire, so the worst case is fake readings for one property. Rotatable tokens, the PASSKEY match, rate limits and plausibility checks cover it, and no personal data travels this path.</p></div>
+<p><b>Fallback:</b> homeowners who can't set a custom server upload to ecowitt.net and give us an API key; we poll Ecowitt's API over HTTPS every 5 minutes.</p>
+<p><b>Volume:</b> one post per house per minute, about 11,500 readings a day with 8 zones. Keep raw readings 30 days and 15-minute rollups forever.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="core">
+<div class="wrap">
+<h2>A broken head shows up as a run the soil never felt</h2>
+<div class="two wide-l">
+<figure>
+<div class="fig" id="fault" role="img" aria-label="Chart: moisture before and after a 12-minute run. A healthy zone rises from 24 to 35 percent and slowly dries; a zone with a broken head rises only 1.5 points."></div>
+<figcaption>Moisture in two zones around a 12‑minute run. The healthy zone climbs to its full level; the broken one barely moves, so after two misses the core files a quest. Example data.</figcaption>
+</figure>
+<div>
+<h3>Each zone learns five numbers</h3>
+<div class="scroll"><table>
+<thead><tr><th>Value</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>full</code></td><td>Moisture when the soil is full: the plateau 1–3 h after a deep run</td></tr>
+<tr><td><code>refill</code></td><td>When to water again: <code>full</code> minus an allowance by plant type</td></tr>
+<tr><td><code>response</code></td><td>Points gained per minute of runtime</td></tr>
+<tr><td><code>drydown</code></td><td>Points lost per inch of ET₀</td></tr>
+<tr><td><code>rainGain</code></td><td>Points gained per inch of rain</td></tr>
+</tbody></table></div>
+<h3>The nightly planner</h3>
+<div class="code"><button type="button" data-copy="planner">Copy</button><pre id="planner">projected = now − drydown × ET₀ + rainGain × rain
+if projected ≥ refill + margin: skip
+else: minutes = (full − projected) / response
+      cap it; cycle-and-soak if runoff
+then: rules check → propose (Advise) or act (Auto)</pre></div>
+</div>
+</div>
+<h3>Detectors</h3>
+<p>Plain code with thresholds to tune on real yards. Each one produces evidence; Claude turns the evidence into two sentences and a task.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>ID</th><th>Detects</th><th>Signal</th><th>Becomes</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="4">Overwatering</td></tr>
+<tr><td class="id">O1</td><td>Watered while wet</td><td>Run started with moisture at or above <code>full</code> − 2</td><td>Insight and a proposed skip rule</td></tr>
+<tr><td class="id">O2</td><td>Soggy soil</td><td>Above <code>full</code> + 3 for 24 h or more</td><td>Cut runtime or check drainage</td></tr>
+<tr><td class="id">O3</td><td>Rain plus irrigation</td><td>Run within 24 h of 0.25 in of rain or more</td><td>Suggest automatic rain skips</td></tr>
+<tr><td class="id">O4</td><td>Runoff</td><td>Moisture flattens mid-run while the zone keeps running</td><td>Proposal: cycle-and-soak</td></tr>
+<tr><td class="id">O5</td><td>Shallow, frequent watering</td><td>Daily short runs; soil never dips toward <code>refill</code></td><td>Quest: train deeper roots</td></tr>
+<tr class="grp"><td colspan="4">Sprinkler faults</td></tr>
+<tr><td class="id">F1</td><td>Ran, soil didn't respond</td><td>Run of 10 min or more from below <code>full</code> − 5; rise under 25 % of expected; twice in a row</td><td>Quest: inspect heads and valve</td></tr>
+<tr><td class="id">F2</td><td>Wet with no run</td><td>Rise of 8 points or more with no run and no rain</td><td>Urgent alert: stuck valve or leak</td></tr>
+<tr><td class="id">F3</td><td>Zones crossed</td><td>Zone A's run wets zone B's probe instead</td><td>Quest: fix zone mapping or overspray</td></tr>
+<tr><td class="id">F4</td><td>Flow anomaly</td><td>Controllers with a flow meter: high flow (broken head or pipe) or low flow (clog)</td><td>Quest with the zone named</td></tr>
+<tr class="grp"><td colspan="4">Device health</td></tr>
+<tr><td class="id">D1</td><td>Probe silent</td><td>No reading for 30 min</td><td>Alert</td></tr>
+<tr><td class="id">D2</td><td>Battery low</td><td>Battery voltage under a tuned threshold (start near 1.2 V)</td><td>Quest: swap the AA</td></tr>
+<tr><td class="id">D3</td><td>Flatline</td><td>Same value for 48 h, even through a run</td><td>Quest: re-seat the probe</td></tr>
+<tr><td class="id">D4</td><td>Hub offline</td><td>No posts from the gateway, or controller API errors</td><td>Alert</td></tr>
+</tbody></table></div>
+<div class="two">
+<div>
+<h3>Seasons</h3>
+<p>A weekly job compares water applied (runtime × zone flow) with ET₀ demand. It suggests a seasonal adjustment per zone, spots spring green-up and warm-season turf going dormant, compares with the same weeks last year, and starts seasonal quests.</p>
+</div>
+<div>
+<h3>Where Claude fits</h3>
+<ul class="tight">
+<li><b>Reads ordinances</b> into the rule schema with structured outputs, quoting the exact source sentence. A person approves each rule. Re-checks go through the Batch API.</li>
+<li><b>Explains insights</b> from detector evidence; numbers are checked against the evidence before sending.</li>
+<li><b>Ask my yard:</b> chat with read-only tools plus one <code>propose_action</code> tool that only creates a proposal you confirm in the app.</li>
+<li>Model: <code>claude-opus-5-5</code> to start; cheaper models can be tested once there's an eval set.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="sprinklers">
+<div class="wrap two">
+<div>
+<h2>We adjust the controller's schedule; we never replace it</h2>
+<p>Every brand sits behind one adapter, so the core never knows which controller it's driving. If our cloud goes down, the controller keeps running its own schedule.</p>
+<div class="scroll"><table>
+<thead><tr><th>Controller</th><th>Plan</th></tr></thead>
+<tbody>
+<tr><td>Rachio</td><td>MVP. Public REST API with a per-user key and webhooks.</td></tr>
+<tr><td>Hunter Hydrawise</td><td>Phase 3. API access from the user's account.</td></tr>
+<tr><td>Rain Bird, Orbit B‑hyve</td><td>Later. No official public cloud API we know of; needs a partnership or local bridge.</td></tr>
+</tbody></table></div>
+<p class="sample">Check each provider's current API terms and rate limits before building on it.</p>
+<div class="code"><button type="button" data-copy="adapter">Copy</button><pre id="adapter">interface ControllerAdapter {
+  listZones(): Promise&lt;ProviderZone[]&gt;;
+  getSchedule(from: Date, to: Date): Promise&lt;ScheduledRun[]&gt;;
+  getRunHistory(since: Date): Promise&lt;RunEvent[]&gt;;
+  skipRun(runId: string): Promise&lt;void&gt;;
+  setRainDelay(hours: number): Promise&lt;void&gt;;
+  runZone(zoneId: string, minutes: number): Promise&lt;void&gt;;
+  stopAll(): Promise&lt;void&gt;;
+  subscribe(webhookUrl: string): Promise&lt;void&gt;;
+}</pre></div>
+</div>
+<div>
+<h3>Two modes</h3>
+<div class="modes">
+<div><b>Advise (default)</b>We propose: "Skip tomorrow's Front lawn run, 0.4 in of rain expected, saves about 110 gal." You tap Approve, then we act.</div>
+<div><b>Auto (opt-in per zone)</b>We apply skips and runtime changes ourselves, inside limits you set.</div>
+</div>
+<h3>Safety rules, in code, never AI</h3>
+<ul class="tight">
+<li>No run on a banned day or in a banned hour.</li>
+<li>A cap on minutes per zone per day.</li>
+<li>No watering when the forecast low is under 35 °F.</li>
+<li>Every action logged with its reason; one-tap undo.</li>
+<li>The AI can't open a valve. Only the planner can, through the rules check.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" id="rules">
+<div class="wrap">
+<h2>Local rules are curated data, checked by a person before they count</h2>
+<p>There's no national database of watering and fertilizer rules, so the app builds one, one area at a time. Launch with one metro area, fully hand-checked.</p>
+<ol class="steps">
+<li><b>Address</b><span>US Census Geocoder gives state, county and city; you confirm your water provider.</span></li>
+<li><b>Sources</b><span>City and county code, utility restriction pages, district orders, state fertilizer laws.</span></li>
+<li><b>Claude extracts</b><span>Candidate rules in a fixed schema, each with the quoted sentence.</span></li>
+<li class="hum"><b>A person approves</b><span>Reviewed as versioned YAML in the repo's rules folder.</span></li>
+<li><b>Rules library</b><span>Synced to the database; sources re-checked weekly, drought changes flagged urgent.</span></li>
+<li><b>Compliance check</b><span>Every proposed run and fertilizer task passes through it.</span></li>
+</ol>
+<div class="two">
+<div>
+<div class="scroll"><table>
+<thead><tr><th>Rule type</th><th>Example shape</th></tr></thead>
+<tbody>
+<tr><td><code>watering_days</code></td><td>Odd addresses Wed and Sat, even Thu and Sun</td></tr>
+<tr><td><code>time_window</code></td><td>No irrigation 10 am–4 pm</td></tr>
+<tr><td><code>max_per_week</code></td><td>Twice a week</td></tr>
+<tr><td><code>drought_stage</code></td><td>Stage 2: once a week</td></tr>
+<tr><td><code>new_planting_exemption</code></td><td>Extra days for 30 days after new sod</td></tr>
+<tr><td><code>fertilizer_blackout</code></td><td>Dates and nutrients (nitrogen, phosphorus)</td></tr>
+<tr><td><code>phosphorus_restriction</code></td><td>Only with a soil test showing need</td></tr>
+<tr><td><code>fertilizer_buffer</code></td><td>Distance from lakes and streams</td></tr>
+<tr><td><code>weather_ban</code></td><td>No fertilizer when heavy rain is forecast</td></tr>
+</tbody></table></div>
+</div>
+<div>
+<div class="code"><button type="button" data-copy="rule">Copy</button><pre id="rule">id: us-fl-pinellas-fertilizer-summer
+jurisdiction: { type: county, state: FL, name: Pinellas County }
+kind: fertilizer_blackout
+nutrients: [nitrogen, phosphorus]
+window: { from: "06-01", to: "09-30" }
+summary: No fertilizer containing nitrogen or
+  phosphorus on lawns June 1 to September 30.
+source_url: (ordinance link)
+source_quote: (exact sentence)
+verified_at: (date)
+status: approved</pre></div>
+<p class="sample">Illustrative; verify against the ordinance before use.</p>
+<p>In the app each rule shows a plain summary, its source link, when it was last checked, and a note that it's information, not legal advice.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="game">
+<div class="wrap two">
+<div>
+<div class="phone" aria-label="Sample Yard screen">
+<div class="scr">
+<div class="ph-top"><b>Yard</b><span>Level 4 · Grower</span></div>
+<div class="xpbar"><i></i></div>
+<p class="xpn">1,280 of 2,000 XP · 9-day streak</p>
+<div class="zones">
+<div class="z ok"><b>Front lawn</b><span>Thriving · 31 %</span></div>
+<div class="z dry"><b>Back lawn</b><span>Thirsty · 19 %</span></div>
+<div class="z wet"><b>Shrub beds</b><span>Soggy · 44 %</span></div>
+<div class="z ok"><b>Vegetables</b><span>Thriving · 33 %</span></div>
+</div>
+<div class="q"><b>Quest · +100 XP</b>Check the heads in Back lawn. It ran 12 min twice and the soil barely moved.<br><span class="pbtn">Start</span></div>
+<div class="q plain"><b>Tonight · +10 XP</b>Rain tomorrow. Skip Front lawn's run and save about 110 gal?</div>
+<div class="tabs"><span>Yard</span><span>Quests</span><span>Rules</span><span>Ask</span></div>
+</div>
+</div>
+<p class="sample" style="text-align:center;margin-top:10px">Sample screen.</p>
+</div>
+<div>
+<h2>The yard is the game board, and the sensors are the referee</h2>
+<p>Each zone is a plot whose plant shows its state: thriving, thirsty, soggy or offline. Every task the app hands you is a quest with a <b>why</b> (the evidence chart) and a <b>how</b> (steps). Where the sensors can confirm the fix, the XP doubles.</p>
+<div class="scroll"><table>
+<thead><tr><th>Earns XP</th><th style="text-align:right">XP</th></tr></thead>
+<tbody>
+<tr><td>A zone spends a day in its band</td><td class="nowrap" style="text-align:right">5 per zone</td></tr>
+<tr><td>A week with no rule broken</td><td style="text-align:right">50</td></tr>
+<tr><td>Approve a smart skip</td><td style="text-align:right">10</td></tr>
+<tr><td>Finish a task (self-reported)</td><td class="nowrap" style="text-align:right">20–50</td></tr>
+<tr><td>Finish a task the sensors verify</td><td style="text-align:right">× 2</td></tr>
+<tr><td>Fix a fault, verified by the next run</td><td style="text-align:right">100</td></tr>
+<tr><td>Water saved, while zones stay healthy</td><td class="nowrap" style="text-align:right">1 per 10 gal</td></tr>
+</tbody></table></div>
+<ul class="tight">
+<li><b>Levels:</b> Seedling, Sprout, Grower, Groundskeeper, Yard Legend.</li>
+<li><b>Badges:</b> Leak Hunter, Rain Skipper, Rule Keeper (30 days), Deep Roots, Battery Medic, Four Seasons.</li>
+<li><b>Seasonal quests:</b> Spring start-up, Summer heat, Fall feeding window (opens when a blackout ends), Winterize.</li>
+<li><b>No bad incentives:</b> points come from healthy plants and following the rules, never from using less water alone.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="band" id="app">
+<div class="wrap two">
+<div>
+<h2>Setup takes the homeowner from address to first quest</h2>
+<ol class="qs">
+<li>Create an account and enter the address.</li>
+<li>See the rules found for that address.</li>
+<li>Connect the gateway: copy the custom-server settings into WS View Plus.</li>
+<li>Map probes to zones by powering them on one at a time.</li>
+<li>Describe each zone: plant, soil, sun, sprinkler type.</li>
+<li>Connect Rachio with an API key.</li>
+<li>Choose Advise or Auto.</li>
+</ol>
+</div>
+<div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Tab</th><th>Shows</th></tr></thead>
+<tbody>
+<tr><td>Yard</td><td>Zone map with health, today's status ("Watering allowed 4–10 am", "Skipping: rain tomorrow"), XP bar</td></tr>
+<tr><td>Zone</td><td>Moisture chart with its band, runs and rain on top, forecast, settings</td></tr>
+<tr><td>Quests</td><td>Tasks with why, steps and verification; seasonal quest line; badges</td></tr>
+<tr><td>Rules</td><td>What applies here, today's window, fertilizer calendar, sources</td></tr>
+<tr><td>Ask</td><td>Chat with the yard assistant</td></tr>
+<tr><td>Settings</td><td>Gateway, probe batteries, controller link, modes, notifications</td></tr>
+</tbody></table></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="stack">
+<div class="wrap">
+<h2>One managed backend for the MVP, plus a relay and a worker</h2>
+<div class="two">
+<div>
+<h3>Tech stack</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Layer</th><th>Choice</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Mobile</td><td>React Native + Expo (TypeScript)</td><td>One codebase, push notifications</td></tr>
+<tr><td>Backend</td><td>Supabase: Postgres, Auth, row-level security, Realtime, Edge Functions, Vault, pg_cron</td><td>One managed service</td></tr>
+<tr><td>Relay</td><td>Cloudflare Worker (HTTPS redirect off) or small Fly.io app on port 80</td><td>Gateway can't do HTTPS</td></tr>
+<tr><td>Jobs</td><td>TypeScript worker: detectors, planner, rules monitor</td><td>Longer jobs, shared code</td></tr>
+<tr><td>Weather</td><td>NWS API + Open-Meteo for ET₀</td><td>Check Open-Meteo's commercial terms</td></tr>
+<tr><td>Geocoding</td><td>US Census Geocoder</td><td>Address to county and city</td></tr>
+<tr><td>AI</td><td>Claude API</td><td>Rules, explanations, chat</td></tr>
+<tr><td>Push</td><td>Expo push to APNs and FCM</td><td></td></tr>
+</tbody></table></div>
+<h3>Repo layout</h3>
+<pre>apps/mobile        React Native (Expo) app
+services/ingest    HTTP relay for gateway uploads
+services/worker    detectors, planner, rules monitor
+supabase/          migrations, RLS, edge functions
+packages/core      zone model, planner, rules check
+packages/adapters  rachio, hydrawise, ecowitt
+rules/             reviewed jurisdiction rules (YAML)
+docs/              this plan</pre>
+</div>
+<div>
+<h3>Data model (Postgres)</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Table</th><th>Holds</th></tr></thead>
+<tbody>
+<tr><td><code>properties</code></td><td>Owner, address, location, jurisdictions, water provider, mode</td></tr>
+<tr><td><code>zones</code></td><td>Name, plant, soil, sun, area, flow rate, controller zone, the five learned numbers</td></tr>
+<tr><td><code>gateways</code></td><td>Ingest token, passkey, model, last seen</td></tr>
+<tr><td><code>sensors</code></td><td>Gateway channel, zone, last battery voltage</td></tr>
+<tr><td><code>readings</code></td><td>Time, moisture, battery; partitioned by day, kept 30 days</td></tr>
+<tr><td><code>readings_15m</code></td><td>15-minute rollups, kept forever</td></tr>
+<tr><td><code>controllers</code></td><td>Provider, external ID, secret reference in Vault</td></tr>
+<tr><td><code>runs</code></td><td>Zone, start, end, minutes, source, gallons</td></tr>
+<tr><td><code>run_responses</code></td><td>Moisture before, peak, expected rise, verdict</td></tr>
+<tr><td><code>weather_daily</code></td><td>Rain, ET₀, high and low</td></tr>
+<tr><td><code>rules</code></td><td>Kind, parameters, dates, source and quote, status</td></tr>
+<tr><td><code>insights</code>, <code>actions</code></td><td>Detector evidence; proposed and applied changes with approver and undo</td></tr>
+<tr><td><code>tasks</code>, <code>xp_ledger</code>, <code>badges</code></td><td>Quests and game state</td></tr>
+</tbody></table></div>
+<p>Row-level security: a homeowner reads and writes only their own property's rows.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="plan">
+<div class="wrap">
+<h2>Real readings first, rules second, smart features once there's history</h2>
+<div class="tl" id="tl">
+<div class="axis"><span></span><div class="ticks"><span style="left:0">Week 0</span><span style="left:25%">6</span><span style="left:50%">12</span><span style="left:75%">18</span><span style="left:100%;transform:translateX(-100%)">24</span></div></div>
+<div class="row"><div class="lab"><b>0. Bench</b><span>2 weeks</span></div><div class="trk"><div class="bar" style="left:0;width:8.3%"></div></div><p class="scope">A gateway and 2–4 WH51 probes (915 MHz), the relay, raw readings in the database, one chart in the app. Two weeks of data from a real yard; capture real posts.</p></div>
+<div class="row"><div class="lab"><b>1. MVP</b><span>6–8 weeks</span></div><div class="trk"><div class="bar" style="left:8.3%;width:33.3%"></div></div><p class="scope">Onboarding, zones, moisture chart with band, device alerts, Rachio run history and skip, weather, detectors O1–O3, tasks and XP.</p></div>
+<div class="row"><div class="lab"><b>2. Rules</b><span>4–6 weeks</span></div><div class="trk"><div class="bar" style="left:41.6%;width:25%"></div></div><p class="scope">Rule schema, first metro curated, compliance on every action, fertilizer calendar, Claude explanations.</p></div>
+<div class="row"><div class="lab"><b>3. Smarts</b><span>ongoing</span></div><div class="trk"><div class="bar open" style="left:66.6%;width:33.4%"></div></div><p class="scope">Fault detectors F1–F3, seasonal engine, Auto mode, Ask chat, badges and seasonal quests, Hydrawise.</p></div>
+</div>
+<p class="sample">Rough lengths for a small team.</p>
+</div>
+</section>
+
+<section class="band" id="risks">
+<div class="wrap two">
+<div>
+<h2>The hard part is the rules data, not the code</h2>
+<ul class="tight">
+<li><b>Rules coverage</b> is curation work. Start with one metro and grow.</li>
+<li><b>One probe per zone</b> can mislead. Placement guide, a second probe for big zones, learned bands.</li>
+<li><b>Controller APIs.</b> Rachio-only limits the audience at first; terms and limits can change.</li>
+<li><b>HTTP-only uploads</b> are handled by the relay; keep that path narrow and validated.</li>
+<li><b>Liability</b> if Auto mode hurts plants or breaks a rule: Advise by default, hard caps, rule blocks, clear disclaimers.</li>
+<li><b>Range.</b> The WH51 page gives no range; test Wi‑Fi at the gateway and radio to the farthest probe.</li>
+</ul>
+</div>
+<div>
+<h2>Open questions for you</h2>
+<ol class="qs">
+<li>Which city or metro area launches first?</li>
+<li>Which sprinkler controller do you and your test users have? Rachio is assumed.</li>
+<li>How many zones are in the test yard, and what's planted in each?</li>
+<li>What's the app called?</li>
+<li>Does any test controller have a flow meter? It turns on detector F4.</li>
+</ol>
+</div>
+</div>
+</section>
+
+<footer class="band"><div class="wrap">Draft v0.1, 10 December 2026. The same plan as text is in <code>docs/ARCHITECTURE.md</code> in the MPGA repository.</div></footer>
+
+<script>
+{
+const box=(x,y,w,h,t,s,c)=>`<g class="bx ${c||''}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10"/><text class="bt" x="${x+12}" y="${y+(s?h/2-3:h/2+5)}">${t}</text>${s?`<text class="bs" x="${x+12}" y="${y+h/2+15}">${s}</text>`:''}</g>`;
+const ln=(pts,c,both)=>{const m=c==='a'?'a':'s';return `<polyline class="ln ${c}" points="${pts}"${both?` marker-start="url(#m${m}${KEY})"`:''} marker-end="url(#m${m}${KEY})"/>`};
+const lab=(x,y,t,a)=>`<text class="lb" x="${x}" y="${y}" text-anchor="${a||'start'}">${t}</text>`;
+const probe=(x,y)=>`<g class="pr"><rect x="${x-7}" y="${y-8}" width="14" height="10" rx="3"/><rect x="${x-2}" y="${y+2}" width="4" height="38"/><path d="M${x+11} ${y-9}a7 7 0 0 1 0 12M${x+16} ${y-13}a11 11 0 0 1 0 20"/></g>`;
+const plot=(x,y,w,h,n,name)=>`<g class="pl"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12"/><text class="bt" x="${x+12}" y="${y+28}">${name}</text><text class="bs" x="${x+12}" y="${y+48}">Zone ${n}</text>${probe(x+w-34,y+24)}</g>`;
+const chip=(x,y,w,h,t)=>`<g class="chip"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h/2}"/><text x="${x+w/2}" y="${y+h/2+4.5}">${t}</text></g>`;
+const defs=()=>`<defs><marker id="ms${KEY}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-s" d="M0 0L10 5L0 10z"/></marker><marker id="ma${KEY}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-a" d="M0 0L10 5L0 10z"/></marker></defs>`;
+const names=['Front lawn','Back lawn','Shrub beds','Vegetables'];
+const chips=['Zone model','Detectors','Planner','Rules check','Game'];
+let KEY='w';
+
+const wide=()=>{
+  KEY='w';let o=defs();
+  [[0,300,'Yard','yd'],[300,170,'House','hs'],[470,490,'Cloud','cl'],[960,240,'Phone','ph']].forEach(([x,w,t,c])=>{o+=`<rect class="bd ${c}" x="${x}" y="0" width="${w}" height="600"/><text class="bn" x="${x+16}" y="34">${t}</text>`});
+  names.forEach((n,i)=>{const y=60+i*108;o+=plot(48,y,168,90,i+1,n);o+=ln(`216,${y+40} 238,${y+40} 238,100 308,100`,'r');o+=ln(`48,531 26,531 26,${y+66} 48,${y+66}`,'a')});
+  o+=box(48,506,168,50,'Valves','one per zone','a');
+  o+=ln('308,458 272,458 272,531 216,531','a');
+  o+=box(308,62,140,76,'Ecowitt gateway','GW1100 or GW2000');
+  o+=box(308,420,140,76,'Smart controller','Rachio','a');
+  o+=lab(378,166,'915 MHz radio','middle')+lab(378,182,'about every 70 s','middle')+lab(264,494,'24 VAC','end');
+  o+=ln('448,100 528,100','s')+lab(488,74,'HTTP POST','middle')+lab(488,89,'every 60 s','middle');
+  o+=box(528,62,112,76,'Ingest relay','HTTP, port 80')+box(668,62,130,76,'Database','readings, runs')+box(826,62,114,76,'Weather','NWS, ET₀');
+  o+=ln('640,100 668,100','s');
+  o+=`<g class="core"><rect x="520" y="220" width="420" height="110" rx="12"/><text class="bt" x="536" y="250">Decision core</text><text class="bs" x="648" y="250">every minute, and nightly</text>${chips.map((c,i)=>chip(528+i*83,272,76,34,c)).join('')}</g>`;
+  o+=ln('733,138 733,220','s')+lab(741,184,'history')+ln('883,138 883,220','s')+lab(891,184,'rain, ET₀');
+  o+=box(528,420,112,76,'Adapter','controller API','a')+box(668,420,130,76,'Rules library','local laws')+box(826,420,114,76,'Claude','AI assistant');
+  o+=ln('733,420 733,330','s')+lab(741,380,'local limits')+ln('883,420 883,330','s',true)+lab(891,380,'explain');
+  o+=ln('580,330 580,420','a')+lab(572,380,'skip, adjust','end');
+  o+=ln('528,446 448,446','a')+lab(488,438,'commands','middle')+ln('448,474 528,474','s')+lab(488,492,'run events','middle');
+  o+=ln('940,254 1036,254','s')+lab(988,244,'alerts, tasks','middle')+ln('1036,300 940,300','a')+lab(988,318,'approvals','middle');
+  o+=`<rect class="phb" x="1036" y="52" width="148" height="516" rx="24"/><rect class="phs" x="1046" y="80" width="128" height="460" rx="14"/>`;
+  o+=`<text class="bt" x="1056" y="106">Yard</text><text class="bs" x="1056" y="125">Level 4 · Grower</text><rect class="xp-t" x="1056" y="134" width="108" height="8" rx="4"/><rect class="xp-f" x="1056" y="134" width="70" height="8" rx="4"/>`;
+  [['t-ok','1','OK'],['t-dry','2','Dry'],['t-wet','3','Wet'],['t-ok','4','OK']].forEach(([c,n,s],i)=>{const x=1056+(i%2)*56,y=156+Math.floor(i/2)*56;o+=`<rect class="${c}" x="${x}" y="${y}" width="52" height="48" rx="8"/><text class="bt" x="${x+8}" y="${y+19}">${n}</text><text class="bs" x="${x+8}" y="${y+37}">${s}</text>`});
+  o+=`<text class="bt" x="1056" y="292">Tonight</text><text class="bs" x="1056" y="310">Rain tomorrow:</text><text class="bs" x="1056" y="326">skip Front lawn?</text><rect class="btn-a" x="1056" y="336" width="108" height="28" rx="14"/><text class="btxt" x="1110" y="354">Approve</text>`;
+  o+=`<rect class="qc" x="1056" y="382" width="108" height="94" rx="10"/><text class="bt" x="1066" y="404">Quest</text><text class="bs" x="1066" y="422">Check heads,</text><text class="bs" x="1066" y="438">Back lawn</text><text class="bt" x="1066" y="462">+100 XP</text>`;
+  return o;
+};
+
+const tall=()=>{
+  KEY='t';let o=defs();
+  [[0,236,'Yard','yd'],[236,164,'House','hs'],[400,480,'Cloud','cl'],[880,200,'Phone','ph']].forEach(([y,h,t,c])=>{o+=`<rect class="bd ${c}" x="0" y="${y}" width="400" height="${h}"/><text class="bn" x="16" y="${y+28}">${t}</text>`});
+  names.forEach((n,i)=>{o+=plot(i%2?204:16,i<2?42:136,180,86,i+1,n)});
+  o+=ln('101,226 101,296','r')+lab(109,270,'915 MHz radio');
+  o+=ln('299,296 299,226','a')+lab(307,270,'opens valves');
+  o+=box(16,296,170,68,'Ecowitt gateway','GW1100 or GW2000')+box(214,296,170,68,'Smart controller','Rachio','a');
+  o+=ln('101,364 101,446','s')+lab(109,414,'HTTP POST, 60 s');
+  o+=ln('285,446 285,364','a')+lab(277,414,'commands','end')+ln('313,364 313,446','s')+lab(321,414,'run events');
+  o+=box(16,446,170,54,'Ingest relay','HTTP, port 80')+box(214,446,170,54,'Adapter','controller API','a');
+  o+=ln('68,500 68,530','s');
+  o+=box(16,530,104,54,'Database','readings')+box(130,530,104,54,'Weather','NWS, ET₀');
+  o+=ln('68,584 68,620','s')+lab(76,607,'history')+ln('182,584 182,620','s')+lab(190,607,'rain, ET₀');
+  o+=ln('299,620 299,500','a')+lab(307,566,'skip, adjust');
+  o+=`<g class="core"><rect x="16" y="620" width="368" height="124" rx="12"/><text class="bt" x="28" y="648">Decision core</text>${chips.map((c,i)=>chip(28+(i%3)*118,i<3?662:700,108,30,c)).join('')}</g>`;
+  o+=box(16,790,114,54,'Rules','local laws')+box(143,790,114,54,'Claude','AI assistant');
+  o+=ln('73,790 73,744','s')+lab(81,770,'limits')+ln('200,790 200,744','s',true)+lab(208,770,'explain');
+  o+=ln('300,744 300,920','s')+lab(292,872,'alerts, tasks','end')+ln('336,920 336,744','a')+lab(344,872,'approve');
+  o+=`<g class="bx"><rect x="16" y="920" width="368" height="140" rx="16"/></g><text class="bt" x="28" y="946">Phone app</text><text class="bs" x="28" y="966">Yard · Quests · Rules · Ask</text>`;
+  [['t-ok','1','OK'],['t-dry','2','Dry'],['t-wet','3','Wet'],['t-ok','4','OK']].forEach(([c,n,s],i)=>{const x=28+i*50;o+=`<rect class="${c}" x="${x}" y="982" width="44" height="46" rx="8"/><text class="bt" x="${x+8}" y="1000">${n}</text><text class="bs" x="${x+8}" y="1018">${s}</text>`});
+  o+=`<rect class="qc" x="240" y="980" width="132" height="64" rx="10"/><text class="bt" x="252" y="1000">Quest</text><text class="bs" x="252" y="1018">Check heads</text><text class="bt" x="252" y="1036">+100 XP</text>`;
+  return o;
+};
+
+const sw=document.getElementById('sysWide'),st=document.getElementById('sysTall');
+if(sw)sw.innerHTML=wide();
+if(st)st.innerHTML=tall();
+
+/* fault chart */
+const fig=document.getElementById('fault');
+const T=[];for(let t=-1;t<=6.0001;t+=0.1)T.push(+t.toFixed(2));
+const healthy=t=>t<0?24.4-0.4*(t+1):t<=0.2?24+30*t:t<=1?30+5*(t-0.2)/0.8:35-0.32*(t-1);
+const broken=t=>t<0?24.3-0.3*(t+1):t<=1?24+1.5*t:25.5-0.26*(t-1);
+const draw=()=>{
+  const W=fig.clientWidth,H=fig.clientHeight;if(!W||!H)return;
+  const narrow=W<520,m={l:44,r:narrow?84:112,t:22,b:34};
+  const x=t=>m.l+(t+1)/7*(W-m.l-m.r),y=v=>m.t+(40-v)/22*(H-m.t-m.b);
+  const path=f=>T.map((t,i)=>`${i?'L':'M'}${x(t).toFixed(1)} ${y(f(t)).toFixed(1)}`).join('');
+  let o='';
+  [20,25,30,35,40].forEach(v=>{o+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--rule)"/><text x="${m.l-8}" y="${y(v)+4}" text-anchor="end">${v}%</text>`});
+  o+=`<rect x="${x(0)}" y="${m.t}" width="${Math.max(3,x(0.2)-x(0))}" height="${H-m.t-m.b}" style="fill:var(--act)" opacity=".25"/>`;
+  o+=`<text x="${x(0)+6}" y="${m.t+12}" class="lbl">12-min run</text>`;
+  o+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(35)}" y2="${y(35)}" style="stroke:var(--leaf)" stroke-dasharray="4 4"/><text x="${W-m.r+6}" y="${y(35)-6}">full</text>`;
+  o+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(26)}" y2="${y(26)}" style="stroke:var(--warn)" stroke-dasharray="4 4"/><text x="${W-m.r+6}" y="${y(26)-6}">refill</text>`;
+  o+=`<path d="${path(healthy)}" fill="none" style="stroke:var(--leaf)" stroke-width="3"/><path d="${path(broken)}" fill="none" style="stroke:var(--act)" stroke-width="3"/>`;
+  o+=`<text class="lbl" x="${W-m.r+6}" y="${y(healthy(6))+16}">Healthy</text><text class="lbl" x="${W-m.r+6}" y="${y(broken(6))+16}">Broken head</text>`;
+  const ax=x(narrow?1.6:2.2),ay=y(30.6);
+  o+=`<line x1="${ax-4}" y1="${ay+6}" x2="${x(1)}" y2="${y(25.5)-4}" style="stroke:var(--ink)"/><text class="lbl" x="${ax}" y="${ay}">Expected +11, got +1.5</text>`;
+  [[-1,'−1 h'],[0,'run'],[2,'+2 h'],[4,'+4 h'],[6,'+6 h']].forEach(([t,l])=>{if(narrow&&(t===2))return;o+=`<text x="${x(t)}" y="${H-10}" text-anchor="middle">${l}</text>`});
+  fig.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${o}</svg>`;
+};
+if(fig){const ro=new ResizeObserver(draw);ro.observe(fig);}
+
+/* copy buttons */
+document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',()=>{
+  const el=document.getElementById(b.dataset.copy);if(!el)return;
+  const done=t=>{b.textContent=t;setTimeout(()=>{b.textContent='Copy'},1600)};
+  try{navigator.clipboard.writeText(el.textContent).then(()=>done('Copied'),()=>done('Select and copy'))}catch(e){done('Select and copy')}
+}));
+}
+</script>
+</body>
+</html>
