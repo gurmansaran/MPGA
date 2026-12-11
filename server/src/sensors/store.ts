@@ -8,8 +8,11 @@
 //                 `npm run rebuild` re-creates this table from raw_posts.
 //   gateways      each gateway seen: model, firmware, radio band, first/last post.
 //   calibrations  a zone's "full" level, set from the app.
+//   commands      every command a person approved, with what happened to it
+//                 (the record of what MPGA asked the sprinklers to do).
 
 import { DatabaseSync } from "node:sqlite";
+import type { Command } from "../core/types.js";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -86,6 +89,14 @@ CREATE TABLE IF NOT EXISTS gateways (
   interval_seconds INTEGER,
   first_seen       INTEGER NOT NULL,
   last_seen        INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS commands (
+  id          TEXT PRIMARY KEY,
+  approved_at INTEGER NOT NULL,
+  kind        TEXT NOT NULL,
+  status      TEXT NOT NULL,
+  json        TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS calibrations (
@@ -216,6 +227,17 @@ export class SensorStore {
 
   gateways(): GatewayRow[] {
     return (this.db.prepare("SELECT * FROM gateways ORDER BY last_seen DESC").all() as Row[]).map(toGateway);
+  }
+
+  // ---- commands -----------------------------------------------------------------------
+
+  saveCommand(c: Command) {
+    this.db.prepare(`INSERT INTO commands (id, approved_at, kind, status, json) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET status = excluded.status, json = excluded.json`).run(c.id, c.approvedAt, c.spec.kind, c.status, JSON.stringify(c));
+  }
+
+  savedCommands(limit = 100): Command[] {
+    return (this.db.prepare("SELECT json FROM commands ORDER BY approved_at DESC, id DESC LIMIT ?").all(limit) as Row[]).map((r) => JSON.parse(r.json));
   }
 
   // ---- calibrations -------------------------------------------------------------------

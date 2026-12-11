@@ -4,19 +4,22 @@
 // loads them back; everything else here starts fresh with each run.
 
 import { MockController } from "./adapters/mockController.js";
+import { describeCommand, sendTimeOf, verify } from "./core/commands.js";
+import { preferredStart, recommend } from "./core/recommend.js";
+import { SAFETY, checkCommand, type SafetyContext } from "./core/safety.js";
 import type { GatewayPost } from "./adapters/ecowitt.js";
 import type { Content, ZoneConfig } from "./content.js";
 import { detect, lastRuleBreak, type ZoneData } from "./core/detectors.js";
 import { game, type LedgerEvent } from "./core/game.js";
-import { plan, type UpcomingRun } from "./core/planner.js";
+import type { UpcomingRun } from "./core/planner.js";
 import { parityOf, seasonAt, todayRules, type Parity } from "./core/rules.js";
-import type { Insight, InsightType, Proposal, Reading, Run, WeatherDay } from "./core/types.js";
-import { expectedRise, runResponse, statusOf, zoneParams, medianBetween } from "./core/zoneModel.js";
+import type { Command, CommandSpec, CommandStatus, Insight, InsightType, Proposal, Reading, Run, WeatherDay } from "./core/types.js";
+import { cycleAndSoak, expectedRise, runResponse, statusOf, zoneParams, medianBetween } from "./core/zoneModel.js";
 import { STEP_MIN, Simulator } from "./sim/simulator.js";
 import { currentSpan, probeSpans, spanAt, spansForZone, type ProbeSpan } from "./sensors/probes.js";
-import { flagSeries, type FlagKind } from "./sensors/quality.js";
+import { QUALITY, coverage, flagSeries, typicalInterval, type FlagKind } from "./sensors/quality.js";
 import type { SensorStore } from "./sensors/store.js";
-import { DAY, HOUR, MIN, addDaysKey, dateKey, formatDay, formatWhen, keyToMs } from "./time.js";
+import { DAY, HOUR, MIN, addDaysKey, dateKey, formatDay, formatWhen, keyToMs, possessive } from "./time.js";
 import { normalDay, type Weather } from "./weather.js";
 
 export interface ZoneState {
@@ -71,6 +74,9 @@ export class World {
   zones = new Map<string, ZoneState>();
   pastWeather = new Map<string, WeatherDay>();
   skipped: { id: string; zoneId: string; start: number; minutes: number; gallons: number }[] = [];
+  trimmed: { zoneId: string; start: number; gallons: number }[] = [];   // water saved by shorter timer runs
+  commands: Command[] = [];
+  private commandSeq = 0;
   events: LedgerEvent[] = [];
   quests = new Map<string, Quest>();
   declined = new Set<string>();
@@ -159,6 +165,8 @@ export class World {
       const prevKey = dateKey(this.t);
       if (dateKey(t) !== prevKey && !this.pastWeather.has(prevKey)) this.pastWeather.set(prevKey, this.weather.day(prevKey));
 
+      // Approved waterings go to the controller at their start time, after a fresh safety check.
+      for (const cmd of this.commands) if (cmd.status === "scheduled" && cmd.sendAt <= t) this.dispatch(cmd, t);
       for (const u of this.controller.upcoming(this.t + 1, t + 1)) this.startOrSkip(u);
 
       const active: Run[] = [];
@@ -188,8 +196,12 @@ export class World {
       this.skipped.push({ id: u.id, zoneId: u.zoneId, start: u.start, minutes: u.minutes, gallons });
       this.note(u.start, `Skipped ${zone.name} (${gallons} gal saved)`);
     } else {
-      this.zones.get(u.zoneId)!.runs.push({ id: u.id, zoneId: u.zoneId, start: u.start, minutes: u.minutes, source: "schedule" });
-      this.note(u.start, `Ran ${zone.name} for ${u.minutes} min`);
+      const source = u.source ?? "schedule";
+      this.zones.get(u.zoneId)!.runs.push({ id: u.id, zoneId: u.zoneId, start: u.start, minutes: u.minutes, source });
+      this.note(u.start, `${source === "manual" ? "Watered (approved)" : "Ran"} ${zone.name} for ${u.minutes} min`);
+      if (source === "schedule" && u.minutes < zone.minutes) {
+        this.trimmed.push({ zoneId: u.zoneId, start: u.start, gallons: Math.round((zone.minutes - u.minutes) * zone.flow_gpm) });
+      }
     }
   }
 
@@ -257,12 +269,104 @@ export class World {
     return zs.calibratedFull;
   }
 
-  approve(p: Proposal) {
-    this.controller.setSkip(p.runIds, true);
+  /** A person approved a recommendation: send its command (now, or at its start time). */
+  approve(p: Proposal): Command {
+    if (!p.command) throw new Error("That suggestion is advice only: there's nothing to approve.");
+    this.advance();
     const xp = this.content.badges.xp.approve_skip;
-    this.events.push({ t: this.now(), kind: "approve", xp, reason: p.reason, text: `Approved: skip ${formatWhen(p.runStart)} (${p.gallons} gal)` });
-    this.note(this.now(), `Approved skip for ${formatWhen(p.runStart)}: ${p.zoneIds.map((id) => this.zoneConfig(id)?.name).join(", ")}`);
+    const what = p.kind === "skip" ? `skip ${formatWhen(p.runStart)} (${p.gallons} gal)` : describeCommand(p.command, (id) => this.zoneConfig(id)?.name ?? id);
+    this.events.push({ t: this.now(), kind: "approve", xp, reason: p.reason, text: `Approved: ${what}` });
     this.asked.delete(p.id);
+    return this.submit(p.command, p.id);
+  }
+
+  /** A command a person asked for directly in the app (stop everything, pause for rain). */
+  command(spec: CommandSpec): Command {
+    if (spec.kind !== "stop_all" && spec.kind !== "rain_delay") throw new Error("Only 'stop all' and 'pause' can be sent directly; other changes start as suggestions.");
+    this.advance();
+    return this.submit(spec);
+  }
+
+  private submit(spec: CommandSpec, proposalId?: string): Command {
+    const now = this.now();
+    const cmd: Command = {
+      id: `cmd-${this.realNow().toString(36)}-${++this.commandSeq}`,
+      spec, proposalId, text: describeCommand(spec, (id) => this.zoneConfig(id)?.name ?? id),
+      approvedAt: now, sendAt: Math.max(now, sendTimeOf(spec, now)), status: "scheduled", history: [],
+    };
+    this.commands.push(cmd);
+    this.setStatus(cmd, "scheduled", cmd.sendAt > now ? `Goes to the timer at ${formatWhen(cmd.sendAt)}` : undefined, now);
+    this.note(now, `Approved: ${cmd.text}`);
+    if (cmd.sendAt <= now) this.dispatch(cmd, now);
+    return cmd;
+  }
+
+  /** Cancel an approved command that's still waiting for its time. */
+  cancel(id: string): Command {
+    const cmd = this.commands.find((c) => c.id === id);
+    if (!cmd) throw new Error("No such command");
+    if (cmd.status !== "scheduled") throw new Error("Only a command that's still waiting can be cancelled.");
+    this.setStatus(cmd, "cancelled", "Cancelled in the app", this.now());
+    this.note(this.now(), `Cancelled: ${cmd.text}`);
+    return cmd;
+  }
+
+  private setStatus(cmd: Command, status: CommandStatus, note: string | undefined, t: number) {
+    cmd.status = status;
+    cmd.note = note;
+    cmd.history.push({ t, status, note });
+    this.store?.saveCommand(cmd);
+  }
+
+  /** Safety check, then hand the command to the controller. */
+  private dispatch(cmd: Command, t: number) {
+    const verdict = checkCommand(cmd.spec, this.safetyContext(t));
+    if (!verdict.ok) {
+      this.setStatus(cmd, "blocked", verdict.reason, t);
+      this.note(t, `Blocked: ${cmd.text}. ${verdict.reason}`);
+      return;
+    }
+    const sent = this.controller.send(cmd.spec, t, cmd.id);
+    if (!sent.ok) {
+      this.setStatus(cmd, "failed", sent.error, t);
+      this.note(t, `The timer refused: ${cmd.text}. ${sent.error}`);
+      return;
+    }
+    if (cmd.spec.kind === "stop_all") {
+      // The valves close: runs in progress end now.
+      for (const zs of this.zones.values()) {
+        for (const r of zs.runs) if (r.start <= t && r.start + r.minutes * MIN > t) r.minutes = Math.round(((t - r.start) / MIN) * 10) / 10;
+      }
+    }
+    this.setStatus(cmd, "sent", sent.note, t);
+    this.note(t, `Sent to the timer: ${cmd.text}`);
+  }
+
+  /** Check sent commands against what the sensors and the timer's log show. */
+  private verifyCommands(zd: ZoneData[]) {
+    const now = this.now();
+    for (const cmd of this.commands) {
+      if (cmd.status !== "sent") continue;
+      const sentAt = cmd.history.find((h) => h.status === "sent")!.t;
+      const v = verify(cmd, now, zd, sentAt);
+      if (v) this.setStatus(cmd, v.status, v.note, now);
+    }
+  }
+
+  /** Everything the safety checks need, as things stand at time t. */
+  safetyContext(t = this.now(), zd = this.zoneData()): SafetyContext {
+    const upcoming = this.controller.upcoming(t - DAY, t + 14 * DAY);
+    return {
+      now: t, rules: this.content.rules, parity: this.parity, zones: zd,
+      controllerName: this.controller.name, capabilities: this.controller.capabilities, upcoming,
+      minutesOnDay: (zoneId, day) => {
+        const ran = this.zones.get(zoneId)?.runs.filter((r) => dateKey(r.start) === day && r.start <= t).reduce((s, r) => s + r.minutes, 0) ?? 0;
+        const coming = upcoming.filter((u) => u.zoneId === zoneId && !u.skipped && u.start > t && dateKey(u.start) === day).reduce((s, u) => s + u.minutes, 0);
+        return ran + coming;
+      },
+      programWith: (zoneId, minutes) => this.controller.withMinutes(zoneId, minutes).upcoming(t - DAY, t + 14 * DAY),
+      forecast: this.weather.days(dateKey(t), 9),
+    };
   }
 
   decline(id: string) { this.declined.add(id); this.asked.delete(id); }
@@ -286,18 +390,59 @@ export class World {
     return q;
   }
 
-  /** Called by the "Ask" chat: a skip that still needs a person to approve it. */
-  proposeSkip(zoneId: string): Proposal | string {
-    const zone = this.zoneConfig(zoneId);
-    if (!zone) return `There's no zone called "${zoneId}".`;
+  /** Called by the "Ask" chat: a change that still needs a person to approve it.
+   *  Returns the proposal, or why it can't be proposed. */
+  propose(req: { action: "skip" | "water" | "pause"; zoneId?: string; minutes?: number; hours?: number }): Proposal | string {
+    this.advance();
     const now = this.now();
-    const next = this.controller.upcoming(now, now + 14 * DAY).find((u) => u.zoneId === zoneId && !u.skipped);
-    if (!next) return `${zone.name} has no run in the next two weeks.`;
-    const p: Proposal = {
-      id: `ask:${next.id}`, kind: "skip", reason: "asked", zoneIds: [zoneId], runIds: [next.id],
-      runStart: next.start, minutes: next.minutes, gallons: Math.round(next.minutes * zone.flow_gpm),
-      text: `Skip ${zone.name} on ${formatWhen(next.start)} (suggested in chat).`,
-    };
+    const zone = req.zoneId ? this.zoneConfig(req.zoneId) : undefined;
+    if (req.action !== "pause" && !zone) return `There's no zone called "${req.zoneId}". Zone ids: ${this.content.yard.zones.map((z) => z.id).join(", ")}`;
+    const ctx = this.safetyContext(now);
+    let p: Proposal;
+
+    if (req.action === "skip") {
+      const next = ctx.upcoming.find((u) => u.zoneId === zone!.id && !u.skipped && u.start > now);
+      if (!next) return `${zone!.name} has no run in the next two weeks.`;
+      p = {
+        id: `ask:${next.id}`, kind: "skip", reason: "asked", zoneIds: [zone!.id], runIds: [next.id],
+        runStart: next.start, minutes: next.minutes, gallons: Math.round(next.minutes * zone!.flow_gpm),
+        text: `Skip ${zone!.name} on ${formatWhen(next.start)} (suggested in chat).`,
+        command: { kind: "skip_run", runIds: [next.id], zoneIds: [zone!.id], start: next.start, minutes: next.minutes },
+        expires: next.start,
+      };
+    } else if (req.action === "water") {
+      const zd = ctx.zones.find((z) => z.zone.id === zone!.id)!;
+      const last = zd.readings[zd.readings.length - 1];
+      const wanted = req.minutes ?? (last ? Math.ceil((zd.params.full - last.m) / zd.params.responsePerMin) : zone!.minutes);
+      const total = Math.max(1, Math.min(zd.params.maxMinutes, Math.round(wanted)));
+      const cycles = cycleAndSoak(zd.params, total, SAFETY.maxCycles);
+      const span = cycles.count * cycles.minutes + (cycles.count - 1) * cycles.soakMinutes;
+      const start = preferredStart({ rules: this.content.rules, parity: this.parity }, now + 15 * MIN, span);
+      if (start === null) return "There's no allowed watering time in the next two weeks.";
+      const command: CommandSpec = { kind: "run_zone", zoneId: zone!.id, start, cycles: cycles.count, cycleMinutes: cycles.minutes, soakMinutes: cycles.soakMinutes };
+      const v = checkCommand(command, ctx);
+      if (!v.ok) return `MPGA's safety checks won't allow that: ${v.reason}`;
+      const minutes = cycles.count * cycles.minutes;
+      p = {
+        id: `ask-water:${zone!.id}:${start}`, kind: "water", reason: "asked", zoneIds: [zone!.id], runIds: [],
+        runStart: start, minutes, gallons: -Math.round(minutes * zone!.flow_gpm),
+        text: `Water ${zone!.name} for ${minutes} minutes on ${formatWhen(start)}${cycles.count > 1 ? ` in ${cycles.count} rounds with ${cycles.soakMinutes}-minute soaks` : ""} (suggested in chat).`,
+        command, cycles: { count: cycles.count, minutes: cycles.minutes, soakMinutes: cycles.soakMinutes }, expires: start,
+      };
+    } else {
+      const hours = Math.round(req.hours ?? 48);
+      const command: CommandSpec = { kind: "rain_delay", hours };
+      const v = checkCommand(command, ctx);
+      if (!v.ok) return `MPGA's safety checks won't allow that: ${v.reason}`;
+      const missed = ctx.upcoming.filter((u) => u.source !== "manual" && !u.skipped && u.start > now && u.start < now + hours * HOUR);
+      p = {
+        id: `ask-pause:${hours}`, kind: "delay", reason: "asked", zoneIds: [...new Set(missed.map((u) => u.zoneId))], runIds: missed.map((u) => u.id),
+        runStart: now, minutes: missed.reduce((s, u) => s + u.minutes, 0),
+        gallons: Math.round(missed.reduce((s, u) => s + u.minutes * (this.zoneConfig(u.zoneId)?.flow_gpm ?? 0), 0)),
+        text: `Pause the timer for ${hours} hours, which skips ${missed.length ? `${missed.length} run(s)` : "no runs"} (suggested in chat).`,
+        command, expires: now + HOUR,
+      };
+    }
     this.asked.set(p.id, p);
     this.declined.delete(p.id);
     return p;
@@ -312,8 +457,26 @@ export class World {
         zone, params: zoneParams(zone, this.content.plants, zs.calibratedFull),
         readings: zs.readings, runs: zs.runs, live: zs.source === "live", lastPostReal: zs.lastPostReal, battery: zs.battery,
         dataFlags: zs.source === "live" ? this.recentFlags(zs.readings) : undefined,
+        dataProblem: zs.source === "live" ? this.dataProblem(zs) : undefined,
       };
     });
+  }
+
+  /** Why a real probe's data is too poor to advise on, if it is. */
+  private dataProblem(zs: ZoneState): string | undefined {
+    const real = this.realNow(), now = this.now();
+    if (zs.lastPostReal !== undefined && real - zs.lastPostReal > 30 * MIN) return `it hasn't reported for ${Math.round((real - zs.lastPostReal) / MIN)} minutes`;
+    const bad = this.recentFlags(zs.readings).filter((f) => f.kind === "range" || f.kind === "jump" || f.kind === "stuck");
+    if (bad.length) {
+      const f = bad[bad.length - 1];
+      return f.kind === "range" ? `it reads ${f.m}%` : f.kind === "jump" ? "its reading dropped suddenly" : "its reading hasn't changed in 3 days";
+    }
+    const day = zs.readings.filter((r) => r.t > now - DAY).map((r) => r.t);
+    if (day.length && now - day[0] >= 3 * HOUR) {
+      const share = coverage(day, typicalInterval(day), day[0], now);
+      if (share !== null && share < 0.8) return `only ${Math.round(share * 100)}% of its readings arrived in the last day`;
+    }
+    return undefined;
   }
 
   /** Signs a real probe's numbers are wrong: the last 6 hours, judged against the last 4 days. */
@@ -380,21 +543,24 @@ export class World {
     }
   }
 
-  proposals(zd = this.zoneData()): Proposal[] {
+  /** Everything "MPGA suggests" right now, plus changes proposed in chat that still wait for a person. */
+  proposals(zd = this.zoneData(), insights = this.insights(zd)): Proposal[] {
     const now = this.now();
     const upcoming = this.controller.upcoming(now, now + 21 * DAY);
-    const planned = plan({
+    const planned = recommend({
       now, zones: zd, upcoming, forecast: this.weather.days(dateKey(now), 16),
       rules: this.content.rules, parity: this.parity,
+      insights, timerMinutes: (id) => this.controller.timerMinutes(id), safety: this.safetyContext(now, zd),
     });
-    const stillOpen = [...this.asked.values()].filter((p) => p.runStart > now && upcoming.some((u) => p.runIds.includes(u.id) && !u.skipped));
+    const stillOpen = [...this.asked.values()].filter((p) => (p.expires ?? Infinity) > now &&
+      (p.kind !== "skip" || upcoming.some((u) => p.runIds.includes(u.id) && !u.skipped)));
     const seen = new Set(planned.flatMap((p) => p.runIds));
-    return [...planned, ...stillOpen.filter((p) => !p.runIds.every((id) => seen.has(id)))].filter((p) => !this.declined.has(p.id));
+    return [...planned, ...stillOpen.filter((p) => !p.runIds.length || !p.runIds.every((id) => seen.has(id)))].filter((p) => !this.declined.has(p.id));
   }
 
   gallonsSaved() {
     const now = this.now();
-    return this.skipped.filter((s) => s.start <= now).reduce((sum, s) => sum + s.gallons, 0);
+    return [...this.skipped, ...this.trimmed].filter((s) => s.start <= now).reduce((sum, s) => sum + s.gallons, 0);
   }
 
   gameState(zd = this.zoneData()) {
@@ -412,6 +578,7 @@ export class World {
     const zd = this.zoneData();
     const insights = this.insights(zd);
     this.syncQuests(insights, zd);
+    this.verifyCommands(zd);
     const upcoming = this.controller.upcoming(now, now + 14 * DAY);
     const { plants, sprinklers, soils } = this.content.plants;
     const y = this.content.yard;
@@ -445,7 +612,8 @@ export class World {
       zones,
       rules: todayRules(this.content.rules, this.parity, now),
       insights: insights.map((i) => ({ ...i, when: formatWhen(i.at), questId: this.quests.has(i.key) ? i.key : null })),
-      proposals: this.proposals(zd).map((p) => ({ ...p, when: formatWhen(p.runStart) })),
+      proposals: this.proposals(zd, insights).map((p) => ({ ...p, when: formatWhen(p.runStart) })),
+      commands: this.commandList(10),
       quests: [...this.quests.values()].filter((q) => q.active || q.status !== "open").sort((a, b) => (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1) || b.createdAt - a.createdAt),
       game: this.gameState(zd),
       forecast: this.weather.days(dateKey(now), 5).map((d) => ({ ...d, label: formatDay(keyToMs(d.date, 12)) })),
@@ -463,6 +631,15 @@ export class World {
         stationtype: this.gateway.stationtype ?? null, channels: this.gateway.channels, unmapped: this.gateway.unmapped,
       },
     };
+  }
+
+  /** The newest commands first, with times in words. */
+  commandList(limit = 50) {
+    return [...this.commands].reverse().slice(0, limit).map((c) => ({
+      id: c.id, kind: c.spec.kind, text: c.text, status: c.status, note: c.note ?? null,
+      approvedAt: c.approvedAt, when: formatWhen(c.approvedAt), sendAt: c.sendAt, sendWhen: formatWhen(c.sendAt),
+      history: c.history.map((h) => ({ ...h, when: formatWhen(h.t) })),
+    }));
   }
 
   /** Hourly history for one zone's chart. */

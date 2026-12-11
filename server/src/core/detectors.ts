@@ -18,6 +18,7 @@ export interface ZoneData {
   lastPostReal?: number;    // wall-clock time of the last real reading
   battery?: number;         // volts
   dataFlags?: { kind: FlagKind; at: number; m: number }[];  // recent signs a real probe's numbers are wrong
+  dataProblem?: string;     // set when the data is too poor to advise on (see World.dataProblem)
 }
 
 export interface DetectInput {

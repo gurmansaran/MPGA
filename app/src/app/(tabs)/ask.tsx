@@ -33,7 +33,7 @@ export default function AskScreen() {
     setBusy(true);
     try {
       const r = await act<{ answer: string; proposals: string[] }>("/api/ask", { question: q, history }, 120_000);
-      setTurns((t) => [...t, { role: "assistant", text: r.answer, note: r.proposals.length ? "MPGA suggested a skip. Approve it on the Yard tab." : undefined }]);
+      setTurns((t) => [...t, { role: "assistant", text: r.answer, note: r.proposals.length ? "MPGA suggested a change. Approve it on the Yard tab." : undefined }]);
     } catch (e) {
       setTurns((t) => [...t, { role: "assistant", text: (e as Error).message }]);
     } finally {

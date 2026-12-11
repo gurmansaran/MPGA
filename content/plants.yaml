@@ -16,12 +16,17 @@ plants:
   trees:      { label: Trees,         kc: 0.6, root_inches: 18, allowance: 14 }
   natives:    { label: Native plants, kc: 0.3, root_inches: 12, allowance: 15 }
 
-# Soils: "full" is roughly what a WH51 reads a few hours after a deep watering.
+# Soils
+#   full:              roughly what a WH51 reads a few hours after a deep watering
+#   intake_in_per_hour: how fast the soil soaks up water. When sprinklers put water
+#                      down faster than this, MPGA splits a watering into short
+#                      rounds with soaks in between, so water sinks in instead of
+#                      running off ("cycle and soak").
 soils:
-  sand:       { label: Sand,       full: 18 }
-  sandy-loam: { label: Sandy loam, full: 27 }
-  loam:       { label: Loam,       full: 32 }
-  clay-loam:  { label: Clay loam,  full: 36 }
+  sand:       { label: Sand,       full: 18, intake_in_per_hour: 1.0 }
+  sandy-loam: { label: Sandy loam, full: 27, intake_in_per_hour: 0.7 }
+  loam:       { label: Loam,       full: 32, intake_in_per_hour: 0.5 }
+  clay-loam:  { label: Clay loam,  full: 36, intake_in_per_hour: 0.3 }
 
 # Sprinklers: how many inches of water they put down per hour.
 sprinklers:

@@ -5,6 +5,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Commands } from "@/components/Commands";
 import { DemoControls } from "@/components/DemoControls";
 import { Banner, Card, Muted, SectionTitle } from "@/components/ui";
 import { FindingCard, PlayerCard, ProposalCard, ZoneCard } from "@/components/yard";
@@ -101,6 +102,8 @@ function Yard({ state }: { state: YardState }) {
         />
         {state.gateway.unmapped.length > 0 && <Line icon="help-circle-outline" color={colors.warn} text={`Sensor channel ${state.gateway.unmapped.join(", ")} isn't assigned to a zone in sensors.yaml`} />}
         <Line icon="sparkles-outline" color={state.ai.available ? colors.brand : colors.muted} text={state.ai.available ? "Claude is on" : "Claude is off (no API key on the server)"} />
+        <View style={styles.divider} />
+        <Commands commands={state.commands ?? []} />
         <Pressable onPress={() => router.push("/sensors")} accessibilityRole="button" style={styles.sensorsLink}>
           <Ionicons name="pulse" size={16} color={colors.brandDark} />
           <Text style={styles.sensorsLinkText}>Sensors: gateway, probes and data export</Text>
@@ -135,6 +138,7 @@ const styles = StyleSheet.create({
   dayLabel: { fontSize: 12, fontWeight: "700", color: colors.muted },
   dayTemp: { fontSize: 14, fontWeight: "800", color: colors.ink },
   dayRain: { fontSize: 11, color: colors.water },
+  divider: { height: 1, backgroundColor: colors.line, marginVertical: 4 },
   sensorsLink: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.line },
   sensorsLinkText: { flex: 1, fontSize: 13, fontWeight: "700", color: colors.brandDark },
 });

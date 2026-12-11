@@ -6,7 +6,25 @@ Status: draft, 11 Dec 2026. MPGA (Make Plants Great Again) is the Edison High Sc
 
 A mentor builds the core; the students own the idea and make small changes through content files. The app is called **MPGA (Make Plants Great Again)**. The demo samples the **Edison High School grounds** (540 E California Ave, an even-numbered address). It runs on one laptop: a simulator stands in for the probes until they arrive, and a mock timer stands in for the school's sprinkler controller. The decision core is the real one, so nothing built this week is thrown away. The 4-minute video and the 10-page report are not part of this build.
 
-**Status, Fri Dec 11:** the server and the phone app are built and tested (see the [README](../README.md) to run them). The sensor data pipeline is built too: every gateway post is archived in SQLite, organised per probe and per zone, checked for quality, and served to the app's Sensors screen and as CSV; the same server can be hosted on Fly.io to record around the clock. Still to do: hardware hook-up when it arrives, deploying the hosted server (needs a Fly.io account), the students' content changes, a Claude API key on the laptop, and a rehearsal. After Tuesday: recommendations beyond skips (water N minutes with cycle-and-soak, new timer minutes) and controller commands, each approved by a person.
+**Status, Fri Dec 11:** the server and the phone app are built and tested (see the [README](../README.md) to run them). The sensor data pipeline is built too: every gateway post is archived in SQLite, organised per probe and per zone, checked for quality, and served to the app's Sensors screen and as CSV; the same server can be hosted on Fly.io to record around the clock. Recommendations and commands are built as well (below). Still to do: hardware hook-up when it arrives, deploying the hosted server on Fly.io, the students' content changes, a Claude API key on the laptop, a rehearsal, and, once the school's controller is known, its adapter.
+
+### Recommendations and commands (built Dec 11)
+
+| Suggestion | When | What approving sends |
+|---|---|---|
+| Skip (rule, rain, wet) | A timer run breaks the city rules, rain is coming, or the zone stays above refill until the next allowed run | `skip_run` |
+| Water N minutes | A zone drops below refill before its next timer run. As late as possible before that, at 5 am; split into rounds with 30-min soaks when the sprinklers are faster than the soil's intake rate (`intake_in_per_hour` in plants.yaml) | `run_zone {start, cycles, cycleMinutes, soakMinutes}` |
+| Change timer minutes | Runs keep starting wet (O1/O2): minutes that put back one watering interval of drying. Or runs keep starting thirsty with working sprinklers: longer | `set_zone_minutes` |
+| Check the probe first | A live probe is silent, reads 0/100, dropped suddenly, is stuck, or under 80% of its readings arrived. No other advice for that zone | (nothing: opens Sensors) |
+| From the chat | Claude's `propose` tool: skip, water or pause | the matching command |
+
+No "water more" or "longer runs" advice while a zone has a broken head or leak (F1/F2): fix that first. Every suggestion carries its numbers, what they're based on (probe or simulated readings), gallons saved or used, and an expiry.
+
+**Lifecycle:** approved by a person → at its time (a watering at its start, everything else at once) the safety checks run again → sent to the controller → verified by the sensors or the timer's log (a skipped run didn't happen; the next run lasted the new minutes; the soil rose at least half of what the minutes should add; no runs during a pause). Commands waiting for their time can be cancelled. Every command and status change is saved in the `commands` table.
+
+**Safety checks** (`server/src/core/safety.ts`, plain code): Fresno's days and hours for every round of a watering; at most 60 minutes per zone per day (and the zone's `max_minutes`); no watering a zone that reads full; no watering when the forecast low is under 35 °F; pauses up to 72 hours; waterings at most 7 days ahead; longer timer minutes can't push later zones into banned hours; the controller must support the command. "Stop all watering" is always allowed. Attended test runs stay outside the checks (maintenance).
+
+**Commands:** `skip_run`, `set_zone_minutes`, `run_zone`, `rain_delay`, `stop_all`. The mock timer does all five; a real controller's adapter declares which it supports.
 
 ### Sensor data pipeline (built Dec 11)
 
@@ -52,7 +70,7 @@ The planner proposes skipping Wednesday's run (the city rule, about 816 gal) and
 |---|---|---|
 | Sensors | Simulator; live WH51 probes take over their zones when the gateway posts | WH51 probes in every zone |
 | Ingest | Gateway posts to the laptop on the same hotspot, or to the same server hosted on Fly.io | HTTP relay in the cloud |
-| Backend | One Node + TypeScript server; probe readings in SQLite, the simulation rebuilt at each start | Supabase + worker |
+| Backend | One Node + TypeScript server; probe readings and commands in SQLite, the simulation rebuilt at each start | The same server on Fly.io, around the clock (decided Dec 11) |
 | Sprinklers | Mock timer behind the same adapter interface | Rachio API |
 | Weather | NWS forecast; ET₀ from NWS temperatures (Hargreaves); saved forecast or Fresno averages when offline | Same, plus CIMIS station ET₀ |
 | Rules | Fresno only, hand-entered and checked; both seasons shown | Curated library, many cities |
@@ -133,6 +151,7 @@ app/src/lib/theme.ts       the app's colors
 - **No internet:** Claude and the live forecast need it. The server keeps the last forecast; without Claude, findings show the quest text. Keep the backup video ready.
 - **Pouring water without a run:** MPGA flags it as a possible leak (F2). Tap Test run first, or present it as MPGA noticing unexplained water.
 - **Live glitch:** play the backup video recorded on Monday.
+- **More suggestions than before:** the Yard now also suggests shorter timer runs for the wet zones ("15 → 10 min"). Approving one is a good extra beat: it shows up under Hardware → Timer commands, and is confirmed after the next Sunday run.
 
 ## 1. Summary
 
@@ -165,6 +184,8 @@ From those it:
 | Name | **MPGA** (Make Plants Great Again) |
 | First yard | The Edison High School grounds |
 | Builders | A mentor builds the core; Edison High students own the idea and edit content files |
+| Hosting | **Fly.io, permanently** (decided Dec 11): one always-on machine, SQLite on a 1 GB volume, a dedicated IPv4 address for the gateway |
+| Control | **Advise only**: a person approves every command; safety checks run in code either way |
 
 > The WH51 link shared was the UK shop, which defaults to the 868 MHz European version. A US build needs the **915 MHz** probes and a US gateway; the radio bands must match.
 
@@ -283,6 +304,8 @@ The gateway's custom upload is **plain HTTP**; it cannot post to HTTPS-only endp
 3. rejects implausible values (outside 0–100, jumps of more than 40 points in a minute) and duplicates
 4. forwards the batch to the backend and answers `200` quickly
 
+As built (Dec 11), no relay is needed: the MPGA server on Fly.io takes the plain-http posts on port 80 itself (`server/src/sensors/`), and the app talks to the same server over HTTPS.
+
 Example body (illustrative; exact fields vary by gateway firmware, so capture real payloads in Phase 0):
 
 ```
@@ -306,17 +329,25 @@ One POST per property per minute. With 8 zones that is about 11,500 readings per
 
 Every controller brand sits behind one interface, so the decision core never knows which brand it is talking to:
 
+What's built (`server/src/adapters/controller.ts`); the mock timer implements it:
+
 ```ts
 interface ControllerAdapter {
-  listZones(): Promise<ProviderZone[]>;
-  getSchedule(from: Date, to: Date): Promise<ScheduledRun[]>;
-  getRunHistory(since: Date): Promise<RunEvent[]>;
-  skipRun(runId: string): Promise<void>;
-  setRainDelay(hours: number): Promise<void>;
-  runZone(zoneId: string, minutes: number): Promise<void>;
-  stopAll(): Promise<void>;
-  subscribe(webhookUrl: string): Promise<void>; // zone started / stopped events
+  name: string;
+  capabilities: CommandKind[];                  // which of the five commands it can do
+  upcoming(from: number, to: number): UpcomingRun[];
+  send(spec: CommandSpec, at: number, commandId: string): SendResult;
+  timerMinutes(zoneId: string): number;
+  runZone(zoneId: string, minutes: number, at: number): Run;   // attended test run
+  describeSchedule(): string;
 }
+```
+
+A cloud controller (Rachio, Hydrawise) also needs its run history and zone started/stopped events, so verification uses what the controller really did:
+
+```ts
+  getRunHistory(since: number): Promise<Run[]>;
+  subscribe(webhookUrl: string): Promise<void>;
 ```
 
 | Provider | Plan |
@@ -518,8 +549,8 @@ Row-level security: a homeowner can only read and write rows of their own proper
 | Layer | Choice | Why |
 |---|---|---|
 | Mobile | React Native + Expo (TypeScript) | One codebase for iOS and Android; push notifications |
-| Backend | Supabase: Postgres, Auth, row-level security, Realtime, Edge Functions, Vault, pg_cron | One managed service for the MVP |
-| Ingest relay | Cloudflare Worker (HTTPS redirect off) or a small Fly.io app on port 80 | The gateway can't do HTTPS |
+| Backend | One Node + TypeScript server on Fly.io with SQLite on a volume (decided Dec 11); Postgres with accounts and row-level security (e.g. Supabase) when there are many yards | One school yard needs one small server |
+| Ingest | The same Fly.io server on port 80, no forced HTTPS | The gateway can't do HTTPS |
 | Jobs | TypeScript worker: detectors, planner, rules monitor | Longer jobs; shares code with the app |
 | Weather | NWS API (US forecast, free); ET₀ by Hargreaves from NWS temperatures, later CIMIS | No keys; CIMIS has California station ET₀ |
 | Geocoding | US Census Geocoder | Address → county and city |
@@ -547,7 +578,7 @@ The phases follow the mentoring calendar: most of the work happens 7–23 Decemb
 |---|---|---|
 | Demo | Dec 10–15 | Section 0. Server and app built Dec 11 |
 | Hand-off | Dec 16–23 | Fix what the demo showed. Students learn the code and the content files. README. Prepare whatever the challenge submission needs. |
-| Spring | Jan–May 2027 | Real probes in a real yard for weeks; real Rachio; hosted backend (Supabase and the relay); accounts; seasonal engine; detectors F3 and F4; fertilizer rules; push notifications |
+| Spring | Jan–May 2027 | Real probes in a real yard for weeks; real Rachio; the Fly.io server running for weeks; accounts; seasonal engine; detectors F3 and F4; fertilizer rules; push notifications |
 
 ## 13. Risks and open questions
 

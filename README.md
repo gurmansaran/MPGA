@@ -62,15 +62,33 @@ Open **Sensors** (from the Yard's Hardware card or Settings) to see all of this 
 
 Repeats are skipped (the same gateway time, or less than 10 seconds after the last post). Posts the server can't read are kept with status "error" and the gateway still gets "OK"; after fixing the parser (`server/src/adapters/ecowitt.ts`), `npm run rebuild` re-reads every saved post.
 
+## Suggestions and commands
+
+**MPGA suggests** on the Yard screen lists everything MPGA recommends, with the numbers behind it:
+
+- **Skip** a timer run: it breaks Fresno's rules, rain is coming, or the soil will still be wet enough.
+- **Water** a zone that will get too dry before its next run: at 5 am on an allowed day, split into short rounds with soaks when the soil can't soak it up fast enough.
+- **Change the timer's minutes** when runs keep starting wet (or keep starting thirsty).
+- **Check the probe first** when a real probe's data looks wrong: MPGA gives no other advice for that zone until it's fixed.
+
+Nothing happens until a person taps Approve. Then the command goes through MPGA's safety checks (city rules, 60 minutes per zone per day at most, no watering a full zone or on a freezing day, pauses of 72 hours at most) and to the timer. Under **Hardware → Timer commands** you see each one: waiting, sent, blocked (and why), and finally confirmed by the sensors, or not. A watering still waiting can be cancelled. **Pause 48 h** and **Stop all watering** are always there.
+
+In Ask MPGA, Claude can propose a skip, a watering or a pause; it still needs a person's approval, and the safety checks can refuse it.
+
+The same is available at `/api/recommendations` (and `/api/recommendations/<id>/approve`), `/api/commands`, and `POST /api/commands` with `{"kind": "stop_all"}` or `{"kind": "rain_delay", "hours": 48}`.
+
+Today the commands go to a pretend timer. When the school's controller is known, an adapter for it (`server/src/adapters/`) carries out the same five commands.
+
 ## Hosting (so the sensors are recorded day and night)
 
-The laptop only records while it's on. For weeks of data, run the same server on [Fly.io](https://fly.io) (about $3 to $5 a month; it needs a card on file). The gateway posts to it over the school's internet, and the app connects from anywhere.
+The laptop only records while it's on, so MPGA's permanent home is [Fly.io](https://fly.io): the same server, always on (about $5 to $7 a month with its own IP address; it needs a card on file). The gateway posts to it over the school's internet, and the app connects from anywhere.
 
 ```sh
 # once: install flyctl (https://fly.io/docs/flyctl/install/) and log in
 fly auth login
 fly apps create mpga-edison                 # pick another name if it's taken, and change "app" in fly.toml
 fly volumes create mpga_data --size 1 --region sjc --yes
+fly ips allocate-v4 --yes                   # its own address, so the gateway's posts always find it
 fly secrets set MPGA_APP_TOKEN=<a long random word for the app> MPGA_GATEWAY_TOKEN=<another for the gateway>
 fly secrets set ANTHROPIC_API_KEY=<key>     # optional: turns Claude on
 
@@ -85,18 +103,15 @@ Then:
 
 On the hosted server the demo controls are off (`MPGA_DEMO=0` in `fly.toml`), and the database lives on the `/data` volume, so it survives restarts and deploys.
 
-Two things to check at school:
-
-- The school network must let the gateway reach the internet on port 80 (plain http: the gateway can't do https). If the Sensors screen never sees a post, try the gateway on a phone hotspot to tell a blocked network from a typo.
-- If posts still don't arrive, the gateway may not be sending the host name Fly uses to find the app: `fly ips allocate-v4` (about $2 a month) gives the app its own address.
+One thing to check at school: the network must let the gateway reach the internet on port 80 (plain http: the gateway can't do https). If the Sensors screen never sees a post, try the gateway on a phone hotspot to tell a blocked network from a typo.
 
 ## For students: what you can change
 
 | File | What it controls |
 |---|---|
-| `content/yard.yaml` | Zone names, plants, soil, sprinklers, flow, minutes, the timer schedule |
+| `content/yard.yaml` | Zone names, plants, soil, sprinklers, flow, minutes (and an optional `max_minutes`), the timer schedule |
 | `content/sensors.yaml` | Which probe (channel) is in which zone, since when, how deep |
-| `content/plants.yaml` | Plant types, how deep their roots go, how dry they may get |
+| `content/plants.yaml` | Plant types, how deep their roots go, how dry they may get; soils and how fast they soak up water |
 | `content/quests.yaml` | Quest titles, steps and XP |
 | `content/badges.yaml` | Level names, XP needed, badge wording |
 | `content/rules/fresno.yaml` | Fresno's watering rules, with sources |
@@ -108,7 +123,7 @@ Restart the server after changing a content file. If a file has a mistake, the s
 ## Tests
 
 ```sh
-npm test          # server tests: rules, detectors, planner, quests, gateway, sensor data, weather
+npm test          # server tests: rules, detectors, planner, quests, gateway, sensor data, suggestions, safety, commands, weather
 npm run typecheck # server types
 npm run typecheck --prefix app
 ```

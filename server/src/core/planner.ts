@@ -1,5 +1,6 @@
 // Planner: looks at the timer's next runs and proposes skips. It only ever
 // proposes less water; a person approves every change in the app.
+// (recommend.ts adds the other kinds of advice on top of these skips.)
 
 import type { RulesConfig } from "../content.js";
 import { DAY, addDaysKey, andList, dateKey, formatDay, formatWhen, keyToMs, DAY_NAMES, dayOf } from "../time.js";
@@ -15,6 +16,8 @@ export interface UpcomingRun {
   start: number;
   minutes: number;
   skipped: boolean;
+  source?: "schedule" | "manual";  // manual: a watering a person approved
+  skipReason?: "skip" | "rain_delay";
 }
 
 export interface PlanInput {
@@ -56,12 +59,13 @@ export function plan(input: PlanInput): Proposal[] {
   const { now, rules, parity } = input;
   const horizon = now + (input.horizonDays ?? 7) * DAY;
   const zonesById = new Map(input.zones.map((z) => [z.zone.id, z]));
-  const programs = [...new Set(input.upcoming.map((u) => u.programStart))].sort((a, b) => a - b);
+  const timerRuns = input.upcoming.filter((u) => u.source !== "manual");
+  const programs = [...new Set(timerRuns.map((u) => u.programStart))].sort((a, b) => a - b);
   const out: Proposal[] = [];
 
   for (const programStart of programs) {
     if (programStart < now || programStart > horizon) continue;
-    const runs = input.upcoming.filter((u) => u.programStart === programStart && !u.skipped);
+    const runs = timerRuns.filter((u) => u.programStart === programStart && !u.skipped);
     if (!runs.length) continue;
     const gallonsOf = (rs: typeof runs) => Math.round(rs.reduce((s, r) => s + r.minutes * (zonesById.get(r.zoneId)?.zone.flow_gpm ?? 0), 0));
     const totalMinutes = runs.reduce((s, r) => s + r.minutes, 0);
@@ -76,6 +80,8 @@ export function plan(input: PlanInput): Proposal[] {
         zoneIds: runs.map((r) => r.zoneId), runIds: runs.map((r) => r.id),
         runStart: programStart, minutes: totalMinutes, gallons: gallonsOf(runs),
         text: `Skip the ${when} run. ${bad.reason}`,
+        command: skipCommand(runs, programStart, totalMinutes),
+        confidence: "high", basis: "Fresno's watering rules", expires: programStart,
       });
       continue;
     }
@@ -87,11 +93,11 @@ export function plan(input: PlanInput): Proposal[] {
 
     // 3. Will each zone still be above its refill line at the next allowed run without this one?
     const nextAllowed = programs.find((p) => p > programStart &&
-      input.upcoming.filter((u) => u.programStart === p).every((u) => checkRun(rules, parity, u.start, u.minutes).ok));
+      timerRuns.filter((u) => u.programStart === p).every((u) => checkRun(rules, parity, u.start, u.minutes).ok));
     const waitUntil = nextAllowed ?? programStart + 7 * DAY;
     const skippable = runs.filter((r) => {
       const zd = zonesById.get(r.zoneId);
-      if (!zd || !zd.readings.length) return false;
+      if (!zd || !zd.readings.length || zd.dataProblem) return false;  // never advise from bad data
       const nowM = zd.readings[zd.readings.length - 1].m;
       if (nowM < zd.params.refill) return false;
       const later = project(zd, now, waitUntil, input.forecast);
@@ -106,13 +112,22 @@ export function plan(input: PlanInput): Proposal[] {
     const why = reason === "rain"
       ? `Rain is forecast (${rainDays.map((d) => `${d.rainIn.toFixed(2)} in on ${formatDay(keyToMs(d.date))}`).join(", ")}).`
       : `${skippable.length === runs.length ? "Every zone" : list} will still be above ${skippable.length === 1 ? "its" : "their"} refill line on ${DAY_NAMES[dayOf(waitUntil)]}, ${formatDay(waitUntil).split(", ")[1]} without it.`;
+    const live = skippable.every((r) => zonesById.get(r.zoneId)!.live);
+    const minutes = skippable.reduce((s, r) => s + r.minutes, 0);
     out.push({
       id: `skip:${programStart}:${skippable.map((r) => r.zoneId).join(",")}`,
       kind: "skip", reason,
       zoneIds: skippable.map((r) => r.zoneId), runIds: skippable.map((r) => r.id),
-      runStart: programStart, minutes: skippable.reduce((s, r) => s + r.minutes, 0), gallons: gallonsOf(skippable),
+      runStart: programStart, minutes, gallons: gallonsOf(skippable),
       text: `Skip the ${when} run${which}. ${why}`,
+      command: skipCommand(skippable, programStart, minutes),
+      confidence: live ? "high" : "medium",
+      basis: `${live ? "Probe readings" : "Simulated readings"}${reason === "rain" ? ", the rain forecast" : ""} and expected drying`,
+      expires: programStart,
     });
   }
   return out;
 }
+
+const skipCommand = (runs: UpcomingRun[], start: number, minutes: number) =>
+  ({ kind: "skip_run" as const, runIds: runs.map((r) => r.id), zoneIds: runs.map((r) => r.zoneId), start, minutes });

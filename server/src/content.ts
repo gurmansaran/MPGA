@@ -23,6 +23,7 @@ const Zone = z.object({
   sprinkler: z.string(),
   flow_gpm: z.number().positive(),
   minutes: z.number().positive(),
+  max_minutes: z.number().positive().max(60, "at most 60: MPGA never runs a zone longer than an hour a day").optional(),
   sim: z.object({
     start: z.number().optional(),
     broken_head: z.boolean().optional(),
@@ -48,7 +49,7 @@ const Yard = z.object({
 
 const Plants = z.object({
   plants: z.record(z.string(), z.object({ label: z.string(), kc: z.number(), root_inches: z.number().positive(), allowance: z.number() })),
-  soils: z.record(z.string(), z.object({ label: z.string(), full: z.number() })),
+  soils: z.record(z.string(), z.object({ label: z.string(), full: z.number(), intake_in_per_hour: z.number().positive() })),
   sprinklers: z.record(z.string(), z.object({ label: z.string(), inches_per_hour: z.number().positive() })),
 });
 

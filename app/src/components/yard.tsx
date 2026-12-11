@@ -72,8 +72,17 @@ export function ZoneCard({ zone }: { zone: Zone }) {
   );
 }
 
-const reasonIcon: Record<Proposal["reason"], IconName> = { rule: "hammer", wet: "water", rain: "rainy", asked: "chatbubbles" };
-const reasonTitle: Record<Proposal["reason"], string> = { rule: "Follow the city rule", wet: "Soil is still wet", rain: "Rain is coming", asked: "From your chat" };
+const reasonIcon: Record<Proposal["reason"], IconName> = {
+  rule: "hammer", wet: "water", rain: "rainy", asked: "chatbubbles",
+  thirsty: "leaf", too_long: "timer", too_short: "timer", poor_data: "pulse",
+};
+const reasonTitle: Record<Proposal["reason"], string> = {
+  rule: "Follow the city rule", wet: "Soil is still wet", rain: "Rain is coming", asked: "From your chat",
+  thirsty: "Needs water soon", too_long: "Shorter timer runs", too_short: "Longer timer runs", poor_data: "Check the probe first",
+};
+const approveLabel: Record<Proposal["kind"], string> = {
+  skip: "Approve skip", water: "Approve watering", set_minutes: "Approve change", delay: "Approve pause", check_sensor: "",
+};
 
 export function ProposalCard({ p }: { p: Proposal }) {
   const { act, celebrate } = useYard();
@@ -83,8 +92,9 @@ export function ProposalCard({ p }: { p: Proposal }) {
     setBusy(yes ? "yes" : "no");
     setError(null);
     try {
-      await act(`/api/proposals/${encodeURIComponent(p.id)}/${yes ? "approve" : "decline"}`);
-      if (yes) celebrate("+10 XP");
+      const r = await act<{ ok?: boolean; command?: { status: string; note: string | null } }>(`/api/proposals/${encodeURIComponent(p.id)}/${yes ? "approve" : "decline"}`);
+      if (yes && r.ok === false) setError(`Not sent: ${r.command?.note ?? "the safety checks said no"}`);
+      else if (yes) celebrate("+10 XP");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -96,12 +106,36 @@ export function ProposalCard({ p }: { p: Proposal }) {
       <View style={styles.proposalHead}>
         <View style={styles.proposalIcon}><Ionicons name={reasonIcon[p.reason]} size={18} color={colors.brandDark} /></View>
         <Text style={styles.proposalTitle}>{reasonTitle[p.reason]}</Text>
-        <Pill label={`saves ${p.gallons} gal`} icon="water" color={colors.water} soft={colors.waterSoft} />
+        {p.kind !== "check_sensor" && p.gallons !== 0 && (
+          p.gallons > 0
+            ? <Pill label={`saves ${p.gallons} gal${p.perWeek ? "/week" : ""}`} icon="water" color={colors.water} soft={colors.waterSoft} />
+            : <Pill label={`uses ${-p.gallons} gal`} icon="water-outline" color={colors.warn} soft={colors.warnSoft} />
+        )}
       </View>
+      {p.change && (
+        <View style={styles.change}>
+          <Text style={styles.changeFrom}>{p.change.from} min</Text>
+          <Ionicons name="arrow-forward" size={16} color={colors.brandDark} />
+          <Text style={styles.changeTo}>{p.change.to} min</Text>
+        </View>
+      )}
       <Text style={styles.body}>{p.text}</Text>
+      {p.cycles && p.cycles.count > 1 && (
+        <View style={styles.rounds}>
+          {Array.from({ length: p.cycles.count }, (_, i) => (
+            <View key={i} style={styles.roundRow}>
+              <View style={[styles.roundBar, { flex: p.cycles!.minutes }]} />
+              {i < p.cycles!.count - 1 && <View style={[styles.soakBar, { flex: p.cycles!.soakMinutes }]} />}
+            </View>
+          ))}
+        </View>
+      )}
+      {p.basis && <Muted>Based on: {p.basis}</Muted>}
       {error && <Text style={styles.error}>{error}</Text>}
       <View style={styles.row}>
-        <Button label="Approve skip" icon="checkmark" onPress={() => go(true)} busy={busy === "yes"} disabled={!!busy} small />
+        {p.kind === "check_sensor"
+          ? <Button label="Open Sensors" icon="pulse" onPress={() => router.push("/sensors")} small />
+          : <Button label={approveLabel[p.kind]} icon="checkmark" onPress={() => go(true)} busy={busy === "yes"} disabled={!!busy} small />}
         <Button label="Not now" variant="ghost" onPress={() => go(false)} busy={busy === "no"} disabled={!!busy} small />
       </View>
     </Card>
@@ -180,6 +214,13 @@ const styles = StyleSheet.create({
   proposalHead: { flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" },
   proposalIcon: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.brandSoft, alignItems: "center", justifyContent: "center" },
   proposalTitle: { fontSize: 15, fontWeight: "800", color: colors.ink, flexShrink: 1 },
+  change: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  changeFrom: { fontSize: 18, fontWeight: "700", color: colors.muted, textDecorationLine: "line-through" },
+  changeTo: { fontSize: 22, fontWeight: "900", color: colors.brandDark },
+  rounds: { flexDirection: "row", gap: 0, height: 10, borderRadius: 5, overflow: "hidden" },
+  roundRow: { flex: 1, flexDirection: "row" },
+  roundBar: { backgroundColor: colors.water },
+  soakBar: { backgroundColor: colors.waterSoft },
   body: { fontSize: 14, lineHeight: 20, color: colors.ink },
   row: { flexDirection: "row", gap: space.sm, alignItems: "center", flexWrap: "wrap" },
   error: { color: colors.danger, fontSize: 13 },

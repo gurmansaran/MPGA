@@ -1,6 +1,6 @@
 // Claude does three jobs in MPGA, and none of them can open a valve:
 //   1. explain a finding in plain words (falls back to the quest text),
-//   2. answer questions in "Ask MPGA" using read-only tools plus propose_skip,
+//   2. answer questions in "Ask MPGA" using read-only tools plus propose (a change a person approves),
 //   3. read a city web page and turn it into rules a person checks.
 // Without ANTHROPIC_API_KEY the app still works; these features say they're off.
 
@@ -89,7 +89,8 @@ function yardTools(world: World, proposed: string[]) {
           now: s.nowText,
           zones: s.zones.map((z) => ({ id: z.id, name: z.name, plant: z.plant, moisture: z.moisture, status: z.status, full: z.full, refill: z.refill, battery: z.battery, source: z.source, nextRun: z.nextRun?.when, nextRunSkipped: z.nextRun?.skipped })),
           findings: s.insights.map((i) => ({ type: i.type, zone: i.zoneId, summary: i.summary })),
-          proposals: s.proposals.map((p) => ({ id: p.id, text: p.text, gallons: p.gallons })),
+          suggestions: s.proposals.map((p) => ({ id: p.id, kind: p.kind, text: p.text, gallonsSaved: p.gallons, confidence: p.confidence })),
+          recentCommands: s.commands.slice(0, 5).map((c) => ({ text: c.text, status: c.status, note: c.note })),
           gallonsSaved: s.game.gallonsSaved,
         });
       },
@@ -140,14 +141,20 @@ function yardTools(world: World, proposed: string[]) {
       },
     }),
     betaZodTool({
-      name: "propose_skip",
-      description: "Propose skipping a zone's next scheduled run. Nothing changes until a person approves it in the app.",
-      inputSchema: z.object({ zone_id: z.string() }),
-      run: ({ zone_id }) => {
-        const p = world.proposeSkip(zone_id);
+      name: "propose",
+      description: "Propose a change for a person to approve on the Yard screen: skip a zone's next run, water a zone (MPGA picks an allowed time and splits it into rounds if needed), or pause the whole timer for rain. Nothing changes until a person approves it, and MPGA's safety checks (city rules, at most 60 minutes a day, no watering a full zone, pauses up to 72 hours) can refuse it.",
+      inputSchema: z.object({
+        action: z.enum(["skip", "water", "pause"]),
+        zone_id: z.string().optional().describe("Needed for skip and water"),
+        minutes: z.number().int().min(1).max(60).optional().describe("For water: total minutes. Leave out to refill the zone to full."),
+        hours: z.number().int().min(1).max(72).optional().describe("For pause: how long. Default 48."),
+      }),
+      run: ({ action, zone_id, minutes, hours }) => {
+        const p = world.propose({ action, zoneId: zone_id, minutes, hours });
         if (typeof p === "string") return p;
         proposed.push(p.id);
-        return `Proposed: ${p.text} It saves about ${p.gallons} gallons once someone approves it on the Yard screen.`;
+        const water = p.gallons >= 0 ? `It saves about ${p.gallons} gallons` : `It uses about ${-p.gallons} gallons`;
+        return `Proposed: ${p.text} ${water} once someone approves it on the Yard screen.`;
       },
     }),
   ];

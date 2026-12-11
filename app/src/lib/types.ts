@@ -38,17 +38,41 @@ export interface Insight {
   questId: string | null;
 }
 
+export type ProposalKind = "skip" | "water" | "set_minutes" | "delay" | "check_sensor";
+export type ProposalReason = "rule" | "wet" | "rain" | "asked" | "thirsty" | "too_long" | "too_short" | "poor_data";
+
 export interface Proposal {
   id: string;
-  kind: "skip";
-  reason: "rule" | "wet" | "rain" | "asked";
+  kind: ProposalKind;
+  reason: ProposalReason;
   zoneIds: string[];
   runIds: string[];
   runStart: number;
   when: string;
   minutes: number;
-  gallons: number;
+  gallons: number;            // saved; negative when it uses more water
+  perWeek?: boolean;
   text: string;
+  command: { kind: CommandKind } | null;
+  cycles?: { count: number; minutes: number; soakMinutes: number };
+  change?: { from: number; to: number };
+  confidence?: "high" | "medium" | "low";
+  basis?: string;
+}
+
+export type CommandKind = "skip_run" | "set_zone_minutes" | "run_zone" | "rain_delay" | "stop_all";
+export type CommandStatus = "scheduled" | "blocked" | "sent" | "failed" | "verified" | "not_verified" | "cancelled";
+
+export interface CommandView {
+  id: string;
+  kind: CommandKind;
+  text: string;
+  status: CommandStatus;
+  note: string | null;
+  approvedAt: number;
+  when: string;
+  sendAt: number;
+  sendWhen: string;
 }
 
 export interface Quest {
@@ -117,6 +141,7 @@ export interface YardState {
   gateway: { connected: boolean; lastPostSecondsAgo: number | null; stationtype: string | null; channels: Record<string, { m: number; battery?: number }>; unmapped: number[] };
   ai: { available: boolean };
   demo?: boolean;
+  commands: CommandView[];
 }
 
 // ---- the Sensors screen (/api/sensors) ----

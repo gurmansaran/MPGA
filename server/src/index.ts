@@ -23,7 +23,7 @@ import { checkRun } from "./core/rules.js";
 import { sameSecret } from "./sensors/ingest.js";
 import { sensorRoutes } from "./sensors/routes.js";
 import { SensorStore } from "./sensors/store.js";
-import { MIN, addDaysKey, dateKey } from "./time.js";
+import { MIN, addDaysKey, dateKey, formatWhen } from "./time.js";
 import { Weather } from "./weather.js";
 import { World } from "./world.js";
 
@@ -114,13 +114,34 @@ app.post("/api/rules/extract", async (c) => {
   return c.json(await extractRules(content, typeof body.text === "string" && body.text.trim() ? body.text : content.rulesSourceText));
 });
 
-app.post("/api/proposals/:id/approve", (c) => {
+// "MPGA suggests": recommendations a person approves. Approving sends the
+// recommendation's command through the safety checks to the timer.
+const recommendations = () => world.proposals().map((p) => ({ ...p, when: formatWhen(p.runStart) }));
+const approveRoute = (c: any) => {
   const p = world.proposals().find((x) => x.id === c.req.param("id"));
-  if (!p) return c.json({ error: "That proposal is gone (already handled or out of date)" }, 404);
-  world.approve(p);
-  return c.json({ ok: true });
+  if (!p) return c.json({ error: "That suggestion is gone (already handled or out of date)" }, 404);
+  const command = world.approve(p);
+  return c.json({ ok: command.status !== "blocked" && command.status !== "failed", command });
+};
+const declineRoute = (c: any) => { world.decline(c.req.param("id")); return c.json({ ok: true }); };
+app.get("/api/recommendations", (c) => c.json({ recommendations: recommendations() }));
+app.post("/api/recommendations/:id/approve", approveRoute);
+app.post("/api/recommendations/:id/decline", declineRoute);
+app.post("/api/proposals/:id/approve", approveRoute);   // older name, kept for the app
+app.post("/api/proposals/:id/decline", declineRoute);
+
+// Commands sent to the timer, newest first. A person can also stop everything or pause for rain.
+app.get("/api/commands", (c) => c.json({ commands: world.commandList(Number(c.req.query("limit") ?? 50)) }));
+app.post("/api/commands/:id/cancel", (c) => c.json({ ok: true, command: world.cancel(c.req.param("id")) }));
+app.post("/api/commands", async (c) => {
+  const body = await readBody(c);
+  const spec = body.kind === "stop_all" ? { kind: "stop_all" as const }
+    : body.kind === "rain_delay" ? { kind: "rain_delay" as const, hours: Number(body.hours ?? 48) }
+    : undefined;
+  if (!spec) return c.json({ error: "Send {kind: 'stop_all'} or {kind: 'rain_delay', hours}" }, 400);
+  const command = world.command(spec);
+  return c.json({ ok: command.status !== "blocked" && command.status !== "failed", command });
 });
-app.post("/api/proposals/:id/decline", (c) => { world.decline(c.req.param("id")); return c.json({ ok: true }); });
 
 app.post("/api/quests/:id/done", (c) => c.json({ quest: world.questDone(c.req.param("id")) }));
 
