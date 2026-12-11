@@ -26,6 +26,18 @@ No "water more" or "longer runs" advice while a zone has a broken head or leak (
 
 **Commands:** `skip_run`, `set_zone_minutes`, `run_zone`, `rain_delay`, `stop_all`. The mock timer does all five; a real controller's adapter declares which it supports.
 
+### Weekly check of the city's rules (built Dec 11)
+
+The rules MPGA enforces are `content/rules/fresno.yaml`, checked by a person; the season changes by date on its own. Once a week (`server/src/rules/watch.ts`) the server fetches each page in the file's `watch:` list, keeps its readable text, and:
+
+- if the text is the same as last time, reuses the earlier reading (no Claude call);
+- otherwise Claude turns it into the rule format, with the page's own contradictions noted;
+- each difference from the rules in effect becomes a change on the Rules screen (and a notice on the Yard): days or hours a person can **approve** or **decline**; new season dates or other notices (a drought stage, say) that need the file edited.
+
+An approved change takes effect at once, is saved in the database (`rule_changes`), survives restarts and can be undone; anything that would let MPGA water more takes a second tap. A failed fetch or Claude error is retried after 6 hours. Claude only reads: whether water may run is still decided by `core/rules.ts`.
+
+On Dec 11 the city's page itself disagreed with the city's printable schedule: the "One-Day" winter heading lists three days (Tue/Thu/Sat, Wed/Fri/Sun), while the printable annual schedule says Saturday or Sunday only. Both say the daily ban starts at 10 a.m.; MPGA still uses 9 a.m.
+
 ### Sensor data pipeline (built Dec 11)
 
 | Step | What happens | Where |
@@ -47,7 +59,7 @@ No "water more" or "longer runs" advice while a zone has a broken head or leak (
 | **Yard** | Level, XP bar, Rule Keeper streak, gallons saved, badges; today's Fresno rule; MPGA's suggested skips with Approve; four zone tiles with a moisture gauge and a 48-hour sparkline; what MPGA noticed, each with "Explain this" (Claude); the forecast; hardware status; demo controls |
 | **Zone** | Two weeks of moisture with the healthy band, runs, test runs, skipped runs and rain; the zone's problems; Test run; "This is full" for a live probe |
 | **Quests** | Open and finished quests with steps and XP; a bonus when the sensors confirm a fix; badges; where XP came from |
-| **Rules** | Fresno's two seasons for odd and even addresses, banned hours, quotes and sources; Claude reads the city's page and compares it with the rule file |
+| **Rules** | Fresno's two seasons for odd and even addresses, banned hours, quotes and sources; the weekly check of the city's page, with each difference to approve or decline; Claude reads the saved city text by hand |
 | **Ask MPGA** | Chat with Claude, which looks up the yard's data with tools and can propose (never make) a skip |
 
 ### The simulated school yard
@@ -138,7 +150,7 @@ app/src/lib/theme.ts       the app's colors
 ### Demo script (about five minutes)
 
 1. **Yard (45 s).** Level and XP. Four zones on one timer: Quad lawn is thirsty while Courtyard shrubs are soggy.
-2. **Rules (45 s).** "It's Tuesday in December: no watering in Fresno today. We're an even address, so Sunday only." MPGA caught the school's timer running on Wednesdays. If Claude is on: "Read the city page with Claude" and show it matches.
+2. **Rules (45 s).** "It's Tuesday in December: no watering in Fresno today. We're an even address, so Sunday only." MPGA caught the school's timer running on Wednesdays. If Claude is on: "Read the saved city text with Claude" and show it matches. If the weekly check has run, show what it found on the city's live page (on Dec 11, the page contradicted itself) and that nothing changes until a person approves.
 3. **Planner (60 s).** Approve "Skip Wednesday" (+10 XP). Demo controls → +1 day: Wednesday passes skipped, about 816 gallons saved, Rule Keeper and Water Saver badges.
 4. **Broken head (60 s).** Open Quad lawn: runs that barely moved the line. "Explain this." On Quests, "I did it" (+50 XP). Back on the zone, Test run, then +2 hours: the line jumps, the quest is verified (+100 XP), Leak Hunter badge.
 5. **Live sensor (45 s).** The pot's tile says LIVE. Tap Test run on Garden beds, pour water, and watch the reading climb on the next update (about a minute).
@@ -451,7 +463,7 @@ There is no national database of local watering and fertilizer rules, so we buil
 1. **Address → jurisdictions.** US Census Geocoder gives state, county and city. The homeowner confirms their water provider during onboarding.
 2. **Sources.** City and county code, water utility restriction pages, water management district orders, state fertilizer laws.
 3. **Extraction and review.** Claude proposes structured rules with quotes; a reviewer approves; approved rules live as versioned YAML in `rules/` (reviewed by pull request) and sync to the database.
-4. **Monitoring.** A weekly job re-fetches each source. Changes are re-extracted and queued for review; drought-stage changes are flagged urgent.
+4. **Monitoring.** A weekly job re-fetches each source. Changes are re-extracted and queued for review; drought-stage changes are flagged urgent. (Built for Fresno on Dec 11: section 0.)
 
 ### Rule types
 

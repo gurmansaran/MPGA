@@ -8,7 +8,8 @@
 //   MPGA_GATEWAY_TOKEN   the secret in the gateway's path (default: yard.yaml's gateway.token)
 //   MPGA_APP_TOKEN       if set, the app must send it ("Server token" in Settings)
 //   MPGA_DEMO=0          turns the demo controls (time travel, pretend faults) off
-//   MPGA_OFFLINE=1       no weather download
+//   MPGA_OFFLINE=1       no weather download, no weekly check of the city's pages
+//   MPGA_RULE_CHECK=0    no weekly check of the city's pages
 //   ANTHROPIC_API_KEY    turns Claude on
 
 import { serve } from "@hono/node-server";
@@ -17,9 +18,10 @@ import { cors } from "hono/cors";
 import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { aiAvailable, ask, explain, extractRules, type ChatTurn } from "./ai/claude.js";
+import { aiAvailable, ask, explain, extractRules, rulesReader, type ChatTurn } from "./ai/claude.js";
 import { ContentError, loadContent, type Content } from "./content.js";
 import { checkRun } from "./core/rules.js";
+import { RuleWatch } from "./rules/watch.js";
 import { sameSecret } from "./sensors/ingest.js";
 import { sensorRoutes } from "./sensors/routes.js";
 import { SensorStore } from "./sensors/store.js";
@@ -46,6 +48,10 @@ const store = new SensorStore();
 const { lat, lon } = content.yard.location;
 const weather = new Weather(lat, lon, path.resolve(here, "../.cache"), OFFLINE);
 await weather.refresh();
+// Once a week: read the city's watering pages and show any difference for a person to decide.
+// (It also puts changes approved earlier into the rules, so it starts before the World.)
+const ruleWatch = new RuleWatch({ store, content, read: rulesReader(content), aiAvailable });
+if (!OFFLINE && process.env.MPGA_RULE_CHECK !== "0") ruleWatch.start();
 let world = new World(content, { weather, store });
 setInterval(() => world.advance(), MIN);
 setInterval(() => void weather.refresh(), 3 * 60 * MIN);
@@ -83,10 +89,11 @@ const claudeLimit = async (c: any, next: () => Promise<void>) => {
 };
 app.use("/api/ask", claudeLimit);
 app.use("/api/rules/extract", claudeLimit);
+app.use("/api/rules/watch/check", claudeLimit);
 app.use("/api/insights/:key/explain", claudeLimit);
 
 app.get("/", (c) => c.text("MPGA server is running. The app reads /api/state."));
-app.get("/api/state", (c) => c.json({ ...world.state(), ai: { available: aiAvailable() }, demo: DEMO }));
+app.get("/api/state", (c) => c.json({ ...world.state(), ai: { available: aiAvailable() }, demo: DEMO, ruleWatch: ruleWatch.summary() }));
 
 app.get("/api/zones/:id/history", (c) => {
   const h = world.history(c.req.param("id"), Number(c.req.query("days") ?? 14));
@@ -104,11 +111,17 @@ app.post("/api/zones/:id/test-run", async (c) => {
   return c.json({ run });
 });
 
-app.get("/api/rules", (c) => c.json({ rules: content.rules, sourceText: content.rulesSourceText, today: world.state().rules }));
+app.get("/api/rules", (c) => c.json({ rules: content.rules, fileRules: content.fileRules, sourceText: content.rulesSourceText, today: world.state().rules, watch: ruleWatch.view() }));
 app.post("/api/rules/check", async (c) => {
   const { start, minutes } = await readBody(c);
   return c.json(checkRun(content.rules, world.parity, Number(start), Number(minutes ?? 15)));
 });
+// The weekly check of the city's pages, and what a person decided about each difference.
+app.get("/api/rules/watch", (c) => c.json(ruleWatch.view()));
+app.post("/api/rules/watch/check", async (c) => c.json(await ruleWatch.run()));
+app.post("/api/rules/changes/:id/approve", (c) => c.json(ruleWatch.approve(Number(c.req.param("id")))));
+app.post("/api/rules/changes/:id/decline", (c) => c.json(ruleWatch.decline(Number(c.req.param("id")))));
+app.post("/api/rules/changes/:id/undo", (c) => c.json(ruleWatch.undo(Number(c.req.param("id")))));
 app.post("/api/rules/extract", async (c) => {
   const body = await readBody(c);
   return c.json(await extractRules(content, typeof body.text === "string" && body.text.trim() ? body.text : content.rulesSourceText));
@@ -184,7 +197,7 @@ app.post("/api/demo/:action", async (c) => {
 sensorRoutes(app, { store, content, world: () => world, gateway: { token: gatewayToken, allow: content.yard.gateway.allow } });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => { store.close(); process.exit(0); });
+  process.on(signal, () => { ruleWatch.stop(); store.close(); process.exit(0); });
 }
 
 serve({ fetch: app.fetch, port: PORT, hostname: "0.0.0.0" }, () => {

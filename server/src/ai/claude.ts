@@ -9,7 +9,8 @@ import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta
 import { z } from "zod";
 import type { Content } from "../content.js";
 import type { Insight } from "../core/types.js";
-import { DAYS, formatWhen } from "../time.js";
+import { diffRules, ExtractedRules, mmdd, type Reader } from "../rules/watch.js";
+import { formatWhen } from "../time.js";
 import type { World } from "../world.js";
 
 const MODEL = process.env.MPGA_MODEL ?? "claude-opus-5-5";
@@ -185,51 +186,46 @@ export async function ask(world: World, question: string, history: ChatTurn[] = 
 
 // ---- 3. Read a city page into rules ---------------------------------------------------------
 
-const day = z.enum(DAYS);
-const Extracted = z.object({
-  seasons: z.array(z.object({
-    name: z.string(),
-    from: z.string(),
-    to: z.string(),
-    odd_days: z.array(day),
-    even_days: z.array(day),
-    banned_from: z.string(),
-    banned_to: z.string(),
-    quote: z.string(),
-  })),
-  conflicts: z.array(z.string()),
-});
-
-const norm = (t: string) => t.padStart(5, "0");
-
-/** Compare what Claude read against content/rules/fresno.yaml. */
-export function compareRules(content: Content, extracted: z.infer<typeof Extracted>) {
+/** Compare what Claude read against the rules MPGA enforces, season by season. */
+export function compareRules(content: Content, extracted: ExtractedRules) {
+  const diffs = diffRules(content.rules, extracted, "");
   return extracted.seasons.map((s) => {
-    const match = content.rules.seasons.find((r) => r.from === s.from && r.to === s.to);
-    if (!match) return { season: s.name, matchedRule: null, differences: ["No season in fresno.yaml has these dates."] };
-    const diffs: string[] = [];
-    const same = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join();
-    if (!same(s.odd_days, match.days.odd)) diffs.push(`Odd days: page says ${s.odd_days.join(", ")}, file says ${match.days.odd.join(", ")}`);
-    if (!same(s.even_days, match.days.even)) diffs.push(`Even days: page says ${s.even_days.join(", ")}, file says ${match.days.even.join(", ")}`);
-    if (norm(s.banned_from) !== norm(match.banned_hours.from) || norm(s.banned_to) !== norm(match.banned_hours.to)) {
-      diffs.push(`Banned hours: page says ${s.banned_from}–${s.banned_to}, file says ${match.banned_hours.from}–${match.banned_hours.to}`);
-    }
-    return { season: s.name, matchedRule: match.id, differences: diffs };
+    const from = mmdd(s.from), to = mmdd(s.to);
+    const mine = diffs.filter((d) => d.field !== "notice" && d.from === from && d.to === to);
+    const matched = content.rules.seasons.find((r) => r.from === from && r.to === to);
+    return { season: s.name, matchedRule: matched?.id ?? null, differences: mine.map((d) => d.text) };
   });
+}
+
+/** Claude's reading of a city page, in MPGA's rule format. */
+async function readRules(content: Content, text: string, where: string): Promise<{ extracted?: ExtractedRules; message?: string }> {
+  const msg = await api().beta.messages.parse({
+    ...COMMON,
+    max_tokens: 8000,
+    system: content.prompts.extractRules,
+    output_config: { effort: "medium", format: betaZodOutputFormat(ExtractedRules) },
+    messages: [{ role: "user", content: `City of ${content.rules.city}, ${content.rules.state}. ${where}\n\n<page_text>\n${text}\n</page_text>` }],
+  });
+  return msg.parsed_output ? { extracted: msg.parsed_output } : { message: `Claude didn't return rules (${msg.stop_reason ?? "no output"}).` };
+}
+
+/** For the weekly check (rules/watch.ts): read one page. */
+export function rulesReader(content: Content): Reader {
+  return async (text, url) => {
+    try {
+      return await readRules(content, text, `Text of ${url}, read ${new Date().toISOString().slice(0, 10)}:`);
+    } catch (e) {
+      return { message: aiError(e) };
+    }
+  };
 }
 
 export async function extractRules(content: Content, text: string) {
   if (!aiAvailable()) return { off: true as const, message: "Reading city pages needs Claude, and there's no API key on this laptop." };
   try {
-    const msg = await api().beta.messages.parse({
-      ...COMMON,
-      max_tokens: 8000,
-      system: content.prompts.extractRules,
-      output_config: { effort: "medium", format: betaZodOutputFormat(Extracted) },
-      messages: [{ role: "user", content: `City of ${content.rules.city}, ${content.rules.state}. Page text:\n\n${text}` }],
-    });
-    if (!msg.parsed_output) return { off: false as const, message: `Claude didn't return rules (${msg.stop_reason ?? "no output"}).` };
-    return { off: false as const, extracted: msg.parsed_output, comparison: compareRules(content, msg.parsed_output) };
+    const r = await readRules(content, text, "Page text:");
+    if (!r.extracted) return { off: false as const, message: r.message };
+    return { off: false as const, extracted: r.extracted, comparison: compareRules(content, r.extracted) };
   } catch (e) {
     return { off: false as const, message: aiError(e) };
   }

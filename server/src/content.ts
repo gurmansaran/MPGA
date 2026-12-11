@@ -99,6 +99,8 @@ const Rules = z.object({
   checked: z.union([z.string(), z.date()]).transform((v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v)),
   applies_to: z.string().optional(),
   seasons: z.array(Season).min(1),
+  // City pages MPGA reads once a week to see whether the rules changed.
+  watch: z.array(z.string().regex(/^https?:\/\/\S+$/, "must be a web address starting with http")).default([]),
 });
 
 export type ZoneConfig = z.infer<typeof Zone>;
@@ -116,7 +118,10 @@ export interface Content {
   probes: ProbeConfig[];
   quests: Record<string, QuestTemplate>;
   badges: BadgesConfig;
+  /** The rules MPGA enforces: rules/fresno.yaml plus changes a person approved in the app. */
   rules: RulesConfig;
+  /** rules/fresno.yaml exactly as written. */
+  fileRules: RulesConfig;
   prompts: { explain: string; ask: string; extractRules: string };
   rulesSourceText: string;
 }
@@ -168,7 +173,7 @@ export function loadContent(dir = CONTENT_DIR): Content {
 
   const text = (f: string) => readFileSync(path.join(dir, f), "utf8");
   return {
-    yard, plants, probes, quests, badges, rules,
+    yard, plants, probes, quests, badges, rules, fileRules: structuredClone(rules),
     prompts: { explain: text("prompts/explain.md"), ask: text("prompts/ask.md"), extractRules: text("prompts/extract-rules.md") },
     rulesSourceText: text("rules/fresno-source.txt"),
   };

@@ -2,6 +2,8 @@
 #
 # STUDENTS: if the city changes its rules, update this file and the "checked"
 # date. Every rule must keep its source link. Days use: sun mon tue wed thu fri sat.
+# A change approved in the app (Rules screen) takes effect at once and is kept
+# on the server; copy it into this file too, so the file stays the record.
 
 city: Fresno
 state: CA
@@ -31,3 +33,9 @@ seasons:
     banned_hours: { from: "10:00", to: "18:00" }
     source: https://www.fresno.gov/news/three-day-watering-schedule-begins-april-1/
     quote: No watering is allowed on Mondays or on any day between the hours of 10:00 a.m. and 6:00 p.m.
+
+# Pages MPGA reads once a week. When one says something different from the
+# rules above, the app shows the difference on the Rules screen for a person
+# to approve or decline. Add the city's newer pages here (web pages only, not PDFs).
+watch:
+  - https://www.fresno.gov/publicutilities/water-conservation-program/water-schedule/

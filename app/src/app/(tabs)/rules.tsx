@@ -1,8 +1,9 @@
-// Fresno's watering rules, both seasons, with their sources. Claude can re-read
-// the city's page and say whether MPGA's rule file still matches it.
+// Fresno's watering rules, both seasons, with their sources. Once a week MPGA
+// reads the city's page and shows any difference for a person to approve.
 
 import { useCallback, useEffect, useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { RuleCheck } from "@/components/RuleCheck";
 import { Banner, Button, Card, Muted, Pill, SectionTitle } from "@/components/ui";
 import { getJSON } from "@/lib/api";
 import { colors, radius, space } from "@/lib/theme";
@@ -53,9 +54,14 @@ export default function RulesScreen() {
       {data.rules.applies_to && <Muted style={{ marginTop: space.sm }}>{data.rules.applies_to}</Muted>}
 
       <SectionTitle>Check with the city</SectionTitle>
+      {data.watch && data.watch.pages.length > 0 && (
+        <Card style={{ gap: space.md, marginBottom: space.md }}>
+          <RuleCheck watch={data.watch} onChange={(w) => { setData((d) => d && { ...d, watch: w }); void load(); }} />
+        </Card>
+      )}
       <Card style={{ gap: space.md }}>
-        <Text style={styles.body}>Cities change their rules. Claude reads the city's watering page and compares it with MPGA's rule file. A person decides whether to update the file.</Text>
-        <Button label="Read the city page with Claude" icon="sparkles" onPress={runCheck} busy={busy} disabled={!state.ai.available} />
+        <Text style={styles.body}>Try it by hand: Claude reads the city's text saved with MPGA (content/rules/fresno-source.txt) and compares it with the rules above.</Text>
+        <Button variant="secondary" label="Read the saved city text with Claude" icon="sparkles" onPress={runCheck} busy={busy} disabled={!state.ai.available} />
         {!state.ai.available && <Muted>Claude is off: set ANTHROPIC_API_KEY on the laptop running the server.</Muted>}
         {busy && <Muted>Reading… this can take up to a minute.</Muted>}
         {error && <Banner text={error} />}
@@ -69,6 +75,7 @@ export default function RulesScreen() {
           </View>
         ))}
         {check?.extracted?.conflicts.map((c, i) => <Banner key={i} text={`The page disagrees with itself: ${c}`} tone="warn" />)}
+        {check?.extracted?.other_rules?.map((c, i) => <Banner key={i} text={`Also on the page: ${c}`} tone="info" />)}
       </Card>
     </ScrollView>
   );
@@ -80,6 +87,7 @@ function SeasonCard({ s, parity, current }: { s: Season; parity: "odd" | "even";
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
         <Text style={styles.season}>{s.name}</Text>
         {current && <Pill label="Now" color={colors.brand} soft={colors.brandSoft} />}
+        {s.note?.startsWith("Changed in the app") && <Pill label="Changed in the app" icon="create-outline" color={colors.warn} soft={colors.warnSoft} />}
       </View>
       <Muted>{md(s.from)} to {md(s.to)}</Muted>
       {(["odd", "even"] as const).map((p) => (

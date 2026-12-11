@@ -52,9 +52,10 @@ test("rule check compares Claude's reading with fresno.yaml", () => {
       { name: "Three days", from: "04-01", to: "10-31", odd_days: ["tue", "thu", "sat"], even_days: ["wed", "fri", "sun"], banned_from: "10:00", banned_to: "18:00", quote: "" },
     ],
     conflicts: [],
+    other_rules: [],
   });
   assert.equal(result[0].differences.length, 1);
-  assert.match(result[0].differences[0], /10:00–18:00, file says 09:00–18:00/);
+  assert.match(result[0].differences[0], /the page says 10 .*; MPGA uses 9 /);
   assert.deepEqual(result[1].differences, []);
 });
 

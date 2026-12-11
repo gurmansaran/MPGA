@@ -79,6 +79,17 @@ The same is available at `/api/recommendations` (and `/api/recommendations/<id>/
 
 Today the commands go to a pretend timer. When the school's controller is known, an adapter for it (`server/src/adapters/`) carries out the same five commands.
 
+## City rules
+
+Fresno's watering rules are in [`content/rules/fresno.yaml`](content/rules/fresno.yaml), each with the city page it came from. MPGA switches between the winter and summer schedules by date on its own.
+
+**Once a week MPGA reads the city's watering page** (the `watch:` list in that file). If the page says the same as last week, nothing else happens. If it changed, Claude reads it and MPGA compares it with its rules. Any difference shows up on the **Rules** screen (and as a notice on the Yard):
+
+- **Days or hours:** Approve or Decline. Approving changes the rule MPGA enforces at once (it's kept on the server; copy it into fresno.yaml too). Anything that would let MPGA water more takes a second tap. Undo goes back to the file.
+- **New season dates, or other notices** such as a drought stage: MPGA shows them but can't apply them; edit fresno.yaml.
+
+**Check now** runs it on the spot. Claude only reads the page: whether water may run is always decided by MPGA's own code. Without `ANTHROPIC_API_KEY` the check still notices that the page changed, but can't compare it. `MPGA_RULE_CHECK=0` turns the check off (and `MPGA_OFFLINE=1` does too).
+
 ## Hosting (so the sensors are recorded day and night)
 
 The laptop only records while it's on, so MPGA's permanent home is [Fly.io](https://fly.io): the same server, always on (about $5 to $7 a month with its own IP address; it needs a card on file). The gateway posts to it over the school's internet, and the app connects from anywhere.
@@ -90,7 +101,7 @@ fly apps create mpga-edison                 # pick another name if it's taken, a
 fly volumes create mpga_data --size 1 --region sjc --yes
 fly ips allocate-v4 --yes                   # its own address, so the gateway's posts always find it
 fly secrets set MPGA_APP_TOKEN=<a long random word for the app> MPGA_GATEWAY_TOKEN=<another for the gateway>
-fly secrets set ANTHROPIC_API_KEY=<key>     # optional: turns Claude on
+fly secrets set ANTHROPIC_API_KEY=<key>     # turns Claude on: chat, explanations, the weekly rules check
 
 fly deploy                                  # from the repository root; again after every change
 ```
@@ -114,7 +125,7 @@ One thing to check at school: the network must let the gateway reach the interne
 | `content/plants.yaml` | Plant types, how deep their roots go, how dry they may get; soils and how fast they soak up water |
 | `content/quests.yaml` | Quest titles, steps and XP |
 | `content/badges.yaml` | Level names, XP needed, badge wording |
-| `content/rules/fresno.yaml` | Fresno's watering rules, with sources |
+| `content/rules/fresno.yaml` | Fresno's watering rules, with sources, and the city pages MPGA checks each week |
 | `content/prompts/*.md` | What Claude is told when it explains, chats or reads rules |
 | `app/src/lib/theme.ts` | The app's colors |
 
@@ -123,7 +134,7 @@ Restart the server after changing a content file. If a file has a mistake, the s
 ## Tests
 
 ```sh
-npm test          # server tests: rules, detectors, planner, quests, gateway, sensor data, suggestions, safety, commands, weather
+npm test          # server tests: rules, detectors, planner, quests, gateway, sensor data, suggestions, safety, commands, city rules check, weather
 npm run typecheck # server types
 npm run typecheck --prefix app
 ```

@@ -58,6 +58,20 @@ function Yard({ state }: { state: YardState }) {
         </Card>
       </Pressable>
 
+      {(state.ruleWatch?.pending || state.ruleWatch?.problem) ? (
+        <Pressable onPress={() => router.navigate("/rules")} accessibilityLabel="Review the city's rules">
+          <Card style={styles.cityNote}>
+            <Ionicons name={state.ruleWatch.pending ? "megaphone-outline" : "cloud-offline-outline"} size={20} color={colors.warn} />
+            <Text style={styles.cityText}>
+              {state.ruleWatch.pending
+                ? `The city's watering page says something different from MPGA's rules (${state.ruleWatch.pending} to review).`
+                : state.ruleWatch.problem}
+            </Text>
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          </Card>
+        </Pressable>
+      ) : null}
+
       {state.proposals.length > 0 && (
         <>
           <SectionTitle>MPGA suggests</SectionTitle>
@@ -131,6 +145,8 @@ const styles = StyleSheet.create({
   rule: { flexDirection: "row", alignItems: "center", gap: space.md, marginTop: space.md, borderWidth: 2 },
   ruleHead: { fontSize: 16, fontWeight: "800" },
   ruleSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  cityNote: { flexDirection: "row", alignItems: "center", gap: space.md, marginTop: space.sm, backgroundColor: colors.warnSoft },
+  cityText: { flex: 1, fontSize: 14, color: colors.ink, lineHeight: 20 },
   stack: { gap: space.md },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
   forecast: { flexDirection: "row", gap: space.sm },

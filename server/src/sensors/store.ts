@@ -10,9 +10,13 @@
 //   calibrations  a zone's "full" level, set from the app.
 //   commands      every command a person approved, with what happened to it
 //                 (the record of what MPGA asked the sprinklers to do).
+//   rule_checks   each weekly read of the city's watering pages: what was read.
+//   rule_changes  each difference between a city page and MPGA's rules, and
+//                 what a person decided about it.
 
 import { DatabaseSync } from "node:sqlite";
 import type { Command } from "../core/types.js";
+import type { PageCheck, RuleChange } from "../rules/watch.js";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,6 +107,24 @@ CREATE TABLE IF NOT EXISTS calibrations (
   zone    TEXT PRIMARY KEY,
   full    REAL NOT NULL,
   set_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rule_checks (
+  id          INTEGER PRIMARY KEY,
+  url         TEXT NOT NULL,
+  checked_at  INTEGER NOT NULL,
+  status      TEXT NOT NULL,
+  hash        TEXT,
+  json        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rule_checks_url ON rule_checks (url, checked_at);
+
+CREATE TABLE IF NOT EXISTS rule_changes (
+  id          INTEGER PRIMARY KEY,
+  signature   TEXT NOT NULL UNIQUE,
+  status      TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  json        TEXT NOT NULL
 );
 `;
 
@@ -248,5 +270,43 @@ export class SensorStore {
 
   calibrations(): Map<string, number> {
     return new Map((this.db.prepare("SELECT zone, full FROM calibrations").all() as Row[]).map((r) => [r.zone, r.full]));
+  }
+
+  // ---- city rule checks ---------------------------------------------------------------
+
+  addRuleCheck(c: Omit<PageCheck, "id">): PageCheck {
+    const r = this.db.prepare("INSERT INTO rule_checks (url, checked_at, status, hash, json) VALUES (?, ?, ?, ?, ?)")
+      .run(c.url, c.checkedAt, c.status, c.hash ?? null, JSON.stringify(c));
+    return { ...c, id: Number(r.lastInsertRowid) };
+  }
+
+  /** Newest first. */
+  ruleChecks(url?: string, limit = 20): PageCheck[] {
+    const rows = (url
+      ? this.db.prepare("SELECT id, json FROM rule_checks WHERE url = ? ORDER BY checked_at DESC, id DESC LIMIT ?").all(url, limit)
+      : this.db.prepare("SELECT id, json FROM rule_checks ORDER BY checked_at DESC, id DESC LIMIT ?").all(limit)) as Row[];
+    return rows.map((r) => ({ ...JSON.parse(r.json), id: r.id }));
+  }
+
+  /** The change with this signature, whatever its status. */
+  ruleChangeBySignature(signature: string): RuleChange | undefined {
+    const r = this.db.prepare("SELECT id, json FROM rule_changes WHERE signature = ?").get(signature) as Row | undefined;
+    return r ? { ...JSON.parse(r.json), id: r.id } : undefined;
+  }
+
+  addRuleChange(c: Omit<RuleChange, "id">): RuleChange {
+    const r = this.db.prepare("INSERT INTO rule_changes (signature, status, created_at, json) VALUES (?, ?, ?, ?)")
+      .run(c.signature, c.status, c.createdAt, JSON.stringify(c));
+    return { ...c, id: Number(r.lastInsertRowid) };
+  }
+
+  saveRuleChange(c: RuleChange) {
+    const { id, ...rest } = c;
+    this.db.prepare("UPDATE rule_changes SET status = ?, json = ? WHERE id = ?").run(c.status, JSON.stringify(rest), id);
+  }
+
+  /** Oldest first, so approved changes apply in the order they were made. */
+  ruleChanges(): RuleChange[] {
+    return (this.db.prepare("SELECT id, json FROM rule_changes ORDER BY id").all() as Row[]).map((r) => ({ ...JSON.parse(r.json), id: r.id }));
   }
 }

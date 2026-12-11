@@ -141,6 +141,7 @@ export interface YardState {
   gateway: { connected: boolean; lastPostSecondsAgo: number | null; stationtype: string | null; channels: Record<string, { m: number; battery?: number }>; unmapped: number[] };
   ai: { available: boolean };
   demo?: boolean;
+  ruleWatch?: RuleWatchSummary;
   commands: CommandView[];
 }
 
@@ -221,13 +222,52 @@ export interface Season {
 
 export interface RulesResponse {
   rules: { city: string; state: string; checked: string; applies_to?: string; seasons: Season[] };
+  fileRules?: { seasons: Season[] };
   sourceText: string;
   today: TodayRules;
+  watch?: RuleWatchView;
 }
+
+/** One difference between a city page and the rules MPGA enforces. */
+export interface RuleChangeView {
+  id: number;
+  url: string;
+  season: string;
+  field: "odd" | "even" | "banned" | "dates" | "notice";
+  text: string;
+  quote?: string;
+  notes: string[];
+  effect: "stricter" | "looser" | "different" | "info";
+  approvable: boolean;
+  status: "pending" | "approved" | "declined" | "undone" | "withdrawn";
+  decidedText?: string;
+  stale?: boolean;
+}
+
+export interface PageCheckView {
+  status: "read" | "unchanged" | "fetch_failed" | "claude_off" | "claude_failed";
+  checkedText: string;
+  changed?: boolean;
+  message?: string;
+  conflicts: string[];
+  otherRules: string[];
+}
+
+export interface RuleWatchView {
+  pages: { url: string; title?: string; last?: PageCheckView }[];
+  lastCheckedText?: string;
+  nextCheckText?: string;
+  running: boolean;
+  pending: RuleChangeView[];
+  applied: RuleChangeView[];
+  recent: RuleChangeView[];
+}
+
+export interface RuleWatchSummary { pending: number; problem?: string }
 
 export interface ExtractResponse {
   off: boolean;
   message?: string;
-  extracted?: { seasons: { name: string; from: string; to: string; odd_days: string[]; even_days: string[]; banned_from: string; banned_to: string; quote: string }[]; conflicts: string[] };
+  extracted?: { seasons: { name: string; from: string; to: string; odd_days: string[]; even_days: string[]; banned_from: string; banned_to: string; quote: string }[]; conflicts: string[]; other_rules?: string[] };
   comparison?: { season: string; matchedRule: string | null; differences: string[] }[];
 }
