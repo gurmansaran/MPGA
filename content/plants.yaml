@@ -1,0 +1,30 @@
+# Plants, soils and sprinkler types.
+#
+# STUDENTS: you can add plant types or tune these numbers. Everything here is a
+# starting guess; MPGA learns each zone's real "full" level from its sensor.
+#
+# Plants
+#   label:       what the app shows
+#   kc:          crop coefficient: how thirsty the plant is compared with grass (1.0)
+#   root_inches: how deep the roots reach; deeper roots hold more water
+#   allowance:   how many moisture points below "full" before it needs water again
+
+plants:
+  turf:       { label: Lawn,          kc: 0.8, root_inches: 6,  allowance: 9 }
+  shrubs:     { label: Shrubs,        kc: 0.5, root_inches: 12, allowance: 12 }
+  vegetables: { label: Vegetables,    kc: 0.9, root_inches: 8,  allowance: 7 }
+  trees:      { label: Trees,         kc: 0.6, root_inches: 18, allowance: 14 }
+  natives:    { label: Native plants, kc: 0.3, root_inches: 12, allowance: 15 }
+
+# Soils: "full" is roughly what a WH51 reads a few hours after a deep watering.
+soils:
+  sand:       { label: Sand,       full: 18 }
+  sandy-loam: { label: Sandy loam, full: 27 }
+  loam:       { label: Loam,       full: 32 }
+  clay-loam:  { label: Clay loam,  full: 36 }
+
+# Sprinklers: how many inches of water they put down per hour.
+sprinklers:
+  spray: { label: Spray heads, inches_per_hour: 1.5 }
+  rotor: { label: Rotors,      inches_per_hour: 0.6 }
+  drip:  { label: Drip line,   inches_per_hour: 0.5 }

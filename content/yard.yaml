@@ -1,0 +1,69 @@
+# The yard MPGA is watching.
+#
+# STUDENTS: this is your file. Change the zone names, plants, soil and sprinkler
+# details to match the real school yard once you've walked it. Keep the "id"
+# values short, lowercase, and without spaces. After saving, restart the server.
+#
+# The zones below are SAMPLE zones for the demo, not a survey of the real yard.
+
+name: Edison High School grounds
+address:
+  number: 540            # even number, so Fresno's even-address watering days apply
+  street: E California Ave
+  city: Fresno
+  state: CA
+location: { lat: 36.7203, lon: -119.7865 }
+
+# The Ecowitt gateway posts readings to http://<laptop-ip>:8787/e/<token>
+gateway:
+  token: edison-demo
+
+# The school's existing sprinkler timer. MPGA reads this schedule and proposes
+# changes; for the demo a mock controller stands in for the real one.
+# Zones run one after another, in the order listed under "zones".
+controller:
+  name: School irrigation timer (mock)
+  schedule:
+    - days: [sun, wed]   # Wednesday breaks Fresno's winter rule: MPGA should catch it
+      start: "05:00"
+
+zones:
+  - id: front-lawn
+    name: Front lawn
+    plant: turf          # see plants.yaml
+    soil: sandy-loam     # see plants.yaml
+    sprinkler: spray     # spray, rotor or drip
+    flow_gpm: 14         # gallons per minute while the zone runs
+    minutes: 15          # minutes per scheduled run
+    sensor_channel: 2    # WH51 channel on the gateway
+    sim: { start: 29 }
+
+  - id: quad-lawn
+    name: Quad lawn
+    plant: turf
+    soil: sandy-loam
+    sprinkler: rotor
+    flow_gpm: 18
+    minutes: 25
+    sensor_channel: 3
+    sim: { start: 19, broken_head: true }
+
+  - id: courtyard
+    name: Courtyard shrubs
+    plant: shrubs
+    soil: clay-loam
+    sprinkler: spray
+    flow_gpm: 8
+    minutes: 12
+    sensor_channel: 4
+    sim: { start: 38, poor_drainage: true }
+
+  - id: garden
+    name: Garden beds
+    plant: vegetables
+    soil: loam
+    sprinkler: drip
+    flow_gpm: 3
+    minutes: 20
+    sensor_channel: 1    # the first real WH51 goes here (the pot on demo day)
+    sim: { start: 24, battery: 1.19 }

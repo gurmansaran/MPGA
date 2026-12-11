@@ -1,0 +1,17 @@
+Excerpts from City of Fresno web pages, used for the live "Claude reads the rules" demo.
+
+From "City of Fresno to Begin One-Day Watering Schedule"
+https://www.fresno.gov/news/city-of-fresno-to-begin-one-day-watering-schedule/
+
+The City of Fresno will begin its one-day a week watering schedule on November 1, 2018. This schedule applies to the months of November through March.
+Residents with addresses ending in an odd number (1,3,5,7,9) are authorized to water on Saturdays.
+Residents with addresses ending in an even number (0,2,4,6,8) are authorized to water on Sundays.
+Outdoor watering is not allowed Mondays through Fridays or between the hours of 9 a.m. and 6 p.m. on any day.
+
+From "Three-Day Watering Schedule Begins April 1"
+https://www.fresno.gov/news/three-day-watering-schedule-begins-april-1/
+
+The City of Fresno begins its three-day watering schedule on Wednesday, April 1, and will remain in effect through October.
+Residents with addresses ending in an odd number may water on Tuesdays, Thursdays and Saturdays.
+Residents with addresses ending in an even number may water on Wednesdays, Fridays and Sundays.
+No watering is allowed on Mondays or on any day between the hours of 10:00 a.m. and 6:00 p.m.

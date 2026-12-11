@@ -1,0 +1,61 @@
+# Quests: what MPGA asks people to do when it spots a problem.
+#
+# STUDENTS: rewrite titles and steps in your own words, and tune the XP.
+# {zone} is replaced with the zone's name. Claude adds a short "why" from the data.
+#
+#   xp:           earned when someone marks the quest done
+#   verify_bonus: extra XP when the sensors prove the fix worked
+
+O1:
+  title: Stop watering {zone} when it's already wet
+  xp: 20
+  steps:
+    - Look at the {zone} chart before the next scheduled run.
+    - If the soil is near its full line, approve MPGA's skip.
+O2:
+  title: Find out why {zone} stays soggy
+  xp: 30
+  steps:
+    - Walk the zone and look for puddles, moss or mushy soil.
+    - Check that no head is spraying a wall or path, and that drains aren't blocked.
+    - Ask the grounds crew to cut this zone's runtime.
+O3:
+  title: Let the rain do the watering in {zone}
+  xp: 20
+  steps:
+    - Turn on rain skips so MPGA can cancel runs after a storm.
+F1:
+  title: Check the sprinkler heads in {zone}
+  xp: 50
+  verify_bonus: 100
+  steps:
+    - Ask the grounds crew to run {zone} for two minutes.
+    - Look for heads that don't pop up, spray sideways or gush water.
+    - Clean or replace the bad head, then tap "Fixed it".
+    - MPGA checks the next run. If the soil responds, you get the bonus.
+F2:
+  title: Hunt for a leak in {zone}
+  xp: 50
+  verify_bonus: 100
+  steps:
+    - Walk {zone} looking for wet patches or running water.
+    - Check the valve box for a valve that won't close.
+D1:
+  title: Bring the {zone} sensor back online
+  xp: 10
+  steps:
+    - Check the probe is still in the ground and its battery is in.
+    - Make sure the gateway is plugged in and on Wi-Fi.
+D2:
+  title: Swap the battery in the {zone} sensor
+  xp: 10
+  verify_bonus: 10
+  steps:
+    - Unscrew the probe's cap and replace the AA battery.
+    - Push the probe back in at the same depth.
+R1:
+  title: Fix the sprinkler timer's schedule
+  xp: 40
+  steps:
+    - Show the grounds crew the days Fresno allows right now (Rules tab).
+    - Remove the days and times that break the rule from the school's timer.

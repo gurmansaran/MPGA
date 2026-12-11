@@ -1,0 +1,36 @@
+# Levels and badges.
+#
+# STUDENTS: rename levels, change the XP needed, and reword badges.
+# Don't change a badge's "id": the code uses it to decide when it's earned.
+
+levels:
+  - { name: Seedling,      xp: 0 }
+  - { name: Sprout,        xp: 150 }
+  - { name: Grower,        xp: 400 }
+  - { name: Groundskeeper, xp: 900 }
+  - { name: Yard Legend,   xp: 1800 }
+
+xp:
+  zone_day_in_band: 5     # each zone, each day its soil stays in the healthy band
+  approve_skip: 10        # approving one of MPGA's proposals
+  per_10_gallons_saved: 1 # water saved by skipped runs
+
+badges:
+  - id: rain_skipper
+    name: Rain Skipper
+    description: Skipped a run because rain was coming.
+  - id: water_saver
+    name: Water Saver
+    description: Saved 500 gallons.
+  - id: leak_hunter
+    name: Leak Hunter
+    description: Fixed a sprinkler problem the sensors confirmed.
+  - id: rule_keeper
+    name: Rule Keeper
+    description: Seven days with no run that breaks a city rule.
+  - id: battery_medic
+    name: Battery Medic
+    description: Swapped a sensor battery.
+  - id: first_quest
+    name: First Quest
+    description: Finished your first quest.

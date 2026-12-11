@@ -1,0 +1,33 @@
+# City of Fresno outdoor watering rules, as MPGA enforces them.
+#
+# STUDENTS: if the city changes its rules, update this file and the "checked"
+# date. Every rule must keep its source link. Days use: sun mon tue wed thu fri sat.
+
+city: Fresno
+state: CA
+checked: 2026-12-10
+applies_to: Addresses ending in an odd or even number. The city pages speak to residents; we assume the school follows the same schedule until the city confirms.
+
+seasons:
+  - id: winter
+    name: One day a week
+    from: "11-01"
+    to: "03-31"
+    days:
+      odd: [sat]
+      even: [sun]
+    banned_hours: { from: "09:00", to: "18:00" }
+    source: https://www.fresno.gov/news/city-of-fresno-to-begin-one-day-watering-schedule/
+    quote: Outdoor watering is not allowed Mondays through Fridays or between the hours of 9 a.m. and 6 p.m. on any day.
+    note: Newer city notices start the daily ban at 10 a.m. MPGA uses the stricter 9 a.m. until the city confirms.
+
+  - id: summer
+    name: Three days a week
+    from: "04-01"
+    to: "10-31"
+    days:
+      odd: [tue, thu, sat]
+      even: [wed, fri, sun]
+    banned_hours: { from: "10:00", to: "18:00" }
+    source: https://www.fresno.gov/news/three-day-watering-schedule-begins-april-1/
+    quote: No watering is allowed on Mondays or on any day between the hours of 10:00 a.m. and 6:00 p.m.
