@@ -11,6 +11,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="zone/[id]" options={{ title: "Zone" }} />
         <Stack.Screen name="settings" options={{ title: "Settings", presentation: "modal" }} />
+        <Stack.Screen name="sensors" options={{ title: "Sensors" }} />
       </Stack>
     </YardProvider>
   );

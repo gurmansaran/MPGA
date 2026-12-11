@@ -28,7 +28,7 @@ export interface ZoneParams {
   responsePerMin: number;  // expected points gained per minute of runtime
 }
 
-export type InsightType = "O1" | "O2" | "O3" | "F1" | "F2" | "D1" | "D2" | "R1";
+export type InsightType = "O1" | "O2" | "O3" | "F1" | "F2" | "D1" | "D2" | "D3" | "R1";
 
 export interface Insight {
   key: string;

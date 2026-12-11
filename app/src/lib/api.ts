@@ -1,8 +1,9 @@
-// Talking to the MPGA server on the laptop.
+// Talking to the MPGA server, on the laptop or the hosted one.
 //
 // The app guesses the server's address: the laptop that runs `npx expo start`
 // also runs the server, so it uses the same IP with port 8787. To point it
-// somewhere else, set EXPO_PUBLIC_MPGA_SERVER or change it in Settings.
+// somewhere else, set EXPO_PUBLIC_MPGA_SERVER (and EXPO_PUBLIC_MPGA_TOKEN for
+// the hosted server) in app/.env, or change them in Settings.
 
 import Constants from "expo-constants";
 import { Platform } from "react-native";
@@ -15,11 +16,22 @@ export function defaultServer(): string {
   return host ? `http://${host}:8787` : "http://localhost:8787";
 }
 
+export const defaultToken = () => process.env.EXPO_PUBLIC_MPGA_TOKEN ?? "";
+
+// The hosted server asks for a token on every request; the laptop doesn't.
+let authToken = defaultToken();
+export const setAuthToken = (token: string) => { authToken = token.trim(); };
+
+/** A link that downloads a CSV of sensor readings (the token rides along, since a browser can't send headers). */
+export const csvUrl = (server: string, query: string) =>
+  `${server}/api/sensors/export.csv?${query}${authToken ? `&token=${encodeURIComponent(authToken)}` : ""}`;
+
 async function call<T>(server: string, path: string, init?: RequestInit, timeoutMs = 15_000): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const headers = { ...(init?.headers as Record<string, string> | undefined), ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) };
   try {
-    const res = await fetch(`${server}${path}`, { ...init, signal: controller.signal });
+    const res = await fetch(`${server}${path}`, { ...init, headers, signal: controller.signal });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body?.error ?? `Server said ${res.status}`);
     return body as T;

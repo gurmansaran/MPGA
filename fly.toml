@@ -1,0 +1,36 @@
+# Fly.io settings for the hosted MPGA server: it collects the gateway's
+# readings around the clock. Steps are in README.md under "Hosting".
+
+app = "mpga-edison"           # must be unique on Fly.io: change it if it's taken
+primary_region = "sjc"         # San Jose, the closest region to Fresno
+
+[build]
+  dockerfile = "server/Dockerfile"
+
+[env]
+  PORT = "8080"
+  MPGA_DATA = "/data"
+  MPGA_DEMO = "0"              # no time travel or pretend faults on the shared server
+
+# The sensor database lives here and survives restarts and deploys.
+[[mounts]]
+  source = "mpga_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = false          # the Ecowitt gateway can only post plain http (port 80)
+  auto_stop_machines = "off"   # stay on: the gateway posts every minute, day and night
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    path = "/"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

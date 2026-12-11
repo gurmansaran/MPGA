@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "start": "tsx src/index.ts",
-    "test": "node --import tsx --test test/*.test.ts",
+    "dev": "node --disable-warning=ExperimentalWarning --import tsx --watch src/index.ts",
+    "start": "node --disable-warning=ExperimentalWarning --import tsx src/index.ts",
+    "test": "node --disable-warning=ExperimentalWarning --import tsx --test test/*.test.ts",
+    "fake-gateway": "node --import tsx scripts/fake-gateway.ts",
+    "rebuild": "node --disable-warning=ExperimentalWarning --import tsx scripts/rebuild.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

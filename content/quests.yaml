@@ -54,6 +54,13 @@ D2:
   steps:
     - Unscrew the probe's cap and replace the AA battery.
     - Push the probe back in at the same depth.
+D3:
+  title: Check the {zone} probe
+  xp: 10
+  steps:
+    - Push the probe in so its metal blades are fully in the soil, not touching a rock or a puddle.
+    - If someone moved it, add a line to content/sensors.yaml saying where it is now.
+    - Open the Sensors screen and watch for a few normal readings, then tap "I did it".
 R1:
   title: Fix the sprinkler timer's schedule
   xp: 40

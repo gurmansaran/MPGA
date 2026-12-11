@@ -3,13 +3,15 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, StyleSheet, Text } from "react-native";
-import { defaultServer, getJSON, postJSON } from "./api";
+import { defaultServer, defaultToken, getJSON, postJSON, setAuthToken } from "./api";
 import { colors, radius } from "./theme";
 import type { YardState } from "./types";
 
 interface YardContextValue {
   server: string;
   setServer: (url: string) => void;
+  token: string;
+  setToken: (token: string) => void;
   state: YardState | null;
   error: string | null;
   refresh: () => Promise<void>;
@@ -23,6 +25,8 @@ const POLL_MS = 5000;
 
 export function YardProvider({ children }: { children: ReactNode }) {
   const [server, setServer] = useState(defaultServer);
+  const [token, setTokenState] = useState(defaultToken);
+  const setToken = useCallback((t: string) => { setAuthToken(t); setTokenState(t.trim()); }, []);
   const [state, setState] = useState<YardState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -35,7 +39,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       setError(`Can't reach the MPGA server at ${server}. ${(e as Error).message}`);
     }
-  }, [server]);
+  }, [server, token]);
 
   useEffect(() => {
     void refresh();
@@ -60,7 +64,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
   }, [fade]);
 
   return (
-    <YardContext.Provider value={{ server, setServer, state, error, refresh, act, celebrate }}>
+    <YardContext.Provider value={{ server, setServer, token, setToken, state, error, refresh, act, celebrate }}>
       {children}
       {toast && (
         <Animated.View pointerEvents="none" style={[styles.toast, { opacity: fade, transform: [{ scale: fade.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }] }]}>

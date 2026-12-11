@@ -14,9 +14,12 @@ address:
   state: CA
 location: { lat: 36.7203, lon: -119.7865 }
 
-# The Ecowitt gateway posts readings to http://<laptop-ip>:8787/e/<token>
+# The Ecowitt gateway posts readings to http://<server>/e/<token>.
+# On the hosted server the token comes from the MPGA_GATEWAY_TOKEN secret instead.
+# Which probe is in which zone lives in sensors.yaml.
 gateway:
   token: edison-demo
+  # allow: [a1b2c3d4]   # optional: only accept these gateway ids (shown on the app's Sensors screen)
 
 # The school's existing sprinkler timer. MPGA reads this schedule and proposes
 # changes; for the demo a mock controller stands in for the real one.
@@ -35,7 +38,6 @@ zones:
     sprinkler: spray     # spray, rotor or drip
     flow_gpm: 14         # gallons per minute while the zone runs
     minutes: 15          # minutes per scheduled run
-    sensor_channel: 2    # WH51 channel on the gateway
     sim: { start: 29 }
 
   - id: quad-lawn
@@ -45,7 +47,6 @@ zones:
     sprinkler: rotor
     flow_gpm: 18
     minutes: 25
-    sensor_channel: 3
     sim: { start: 19, broken_head: true }
 
   - id: courtyard
@@ -55,7 +56,6 @@ zones:
     sprinkler: spray
     flow_gpm: 8
     minutes: 12
-    sensor_channel: 4
     sim: { start: 38, poor_drainage: true }
 
   - id: garden
@@ -65,5 +65,4 @@ zones:
     sprinkler: drip
     flow_gpm: 3
     minutes: 20
-    sensor_channel: 1    # the first real WH51 goes here (the pot on demo day)
     sim: { start: 24, battery: 1.19 }

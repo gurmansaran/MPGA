@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MIN, addDaysKey, dateKey } from "../src/time.js";
+import { parseEcowitt } from "../src/adapters/ecowitt.js";
 import { makeWorld } from "./helpers.js";
 
 test("planner: skip Wednesday for the city rule, and Sunday for zones that are still wet", () => {
@@ -58,7 +59,7 @@ test("finishing the schedule quest takes Wednesday off the timer", () => {
 
 test("a gateway post makes its zone live, and silence raises D1", () => {
   const { world, tick } = makeWorld();
-  const r = world.ingest({ PASSKEY: "x", stationtype: "GW1100A", soilmoisture1: "41", soilbatt1: "1.6", soilmoisture9: "12" });
+  const r = world.ingest(parseEcowitt({ PASSKEY: "x", stationtype: "GW1100A", soilmoisture1: "41", soilbatt1: "1.6", soilmoisture9: "12" }));
   assert.deepEqual(r.updated, ["garden"]);
   assert.deepEqual(r.unmapped, [9]);
   let s = world.state();

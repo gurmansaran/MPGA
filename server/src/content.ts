@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { z } from "zod";
-import { DAYS } from "./time.js";
+import { DAYS, fromLocal } from "./time.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONTENT_DIR = process.env.MPGA_CONTENT ?? path.resolve(here, "../../content");
@@ -23,7 +23,6 @@ const Zone = z.object({
   sprinkler: z.string(),
   flow_gpm: z.number().positive(),
   minutes: z.number().positive(),
-  sensor_channel: z.number().int().min(1).max(16).optional(),
   sim: z.object({
     start: z.number().optional(),
     broken_head: z.boolean().optional(),
@@ -36,7 +35,10 @@ const Yard = z.object({
   name: z.string(),
   address: z.object({ number: z.number().int(), street: z.string(), city: z.string(), state: z.string() }),
   location: z.object({ lat: z.number(), lon: z.number() }),
-  gateway: z.object({ token: z.string() }),
+  gateway: z.object({
+    token: z.string().min(6, "use at least 6 characters"),
+    allow: z.array(z.string().regex(/^[0-9a-f]{8}$/, "a gateway id is 8 letters and digits, as the Sensors screen shows it")).optional(),
+  }),
   controller: z.object({
     name: z.string(),
     schedule: z.array(z.object({ days: z.array(day), start: time })),
@@ -49,6 +51,26 @@ const Plants = z.object({
   soils: z.record(z.string(), z.object({ label: z.string(), full: z.number() })),
   sprinklers: z.record(z.string(), z.object({ label: z.string(), inches_per_hour: z.number().positive() })),
 });
+
+// Dates in sensors.yaml: "2026-12-14" or "2026-12-14 10:30", Fresno time.
+const localTime = z.union([z.string(), z.date()]).transform((v, ctx) => {
+  if (v instanceof Date) return v.getTime();
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?$/.exec(v.trim());
+  if (!m) {
+    ctx.addIssue({ code: "custom", message: 'use "YYYY-MM-DD" or "YYYY-MM-DD HH:MM", like "2026-12-14 10:30"' });
+    return z.NEVER;
+  }
+  return fromLocal(+m[1], +m[2], +m[3], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0);
+});
+const Probe = z.object({
+  channel: z.number().int().min(1, "channels go from 1 to 16").max(16, "channels go from 1 to 16"),
+  zone: z.string().optional(),
+  since: localTime,
+  until: localTime.optional(),
+  depth_in: z.number().positive().optional(),
+  note: z.string().optional(),
+});
+const Sensors = z.object({ probes: z.array(Probe) });
 
 const Quest = z.object({ title: z.string(), xp: z.number(), verify_bonus: z.number().optional(), steps: z.array(z.string()) });
 const Quests = z.record(z.string(), Quest);
@@ -79,6 +101,7 @@ const Rules = z.object({
 });
 
 export type ZoneConfig = z.infer<typeof Zone>;
+export type ProbeConfig = z.infer<typeof Probe>;
 export type YardConfig = z.infer<typeof Yard>;
 export type PlantsConfig = z.infer<typeof Plants>;
 export type QuestTemplate = z.infer<typeof Quest>;
@@ -89,6 +112,7 @@ export type RulesConfig = z.infer<typeof Rules>;
 export interface Content {
   yard: YardConfig;
   plants: PlantsConfig;
+  probes: ProbeConfig[];
   quests: Record<string, QuestTemplate>;
   badges: BadgesConfig;
   rules: RulesConfig;
@@ -120,6 +144,7 @@ export function loadContent(dir = CONTENT_DIR): Content {
   const quests = load("quests.yaml", Quests, dir);
   const badges = load("badges.yaml", Badges, dir);
   const rules = load("rules/fresno.yaml", Rules, dir);
+  const { probes } = load("sensors.yaml", Sensors, dir);
 
   const problems: string[] = [];
   const ids = new Set<string>();
@@ -132,9 +157,17 @@ export function loadContent(dir = CONTENT_DIR): Content {
   }
   if (problems.length) throw new ContentError(`content/yard.yaml has a problem:\n${problems.map((p) => "  - " + p).join("\n")}`);
 
+  probes.forEach((p, i) => {
+    const where = `probe ${i + 1} (channel ${p.channel})`;
+    if (p.zone !== undefined && !ids.has(p.zone)) problems.push(`${where}: zone "${p.zone}" isn't in yard.yaml`);
+    if (p.until !== undefined && p.until <= p.since) problems.push(`${where}: "until" must be after "since"`);
+    if (probes.some((q, j) => j < i && q.channel === p.channel && q.since === p.since)) problems.push(`${where}: another line for channel ${p.channel} has the same "since"`);
+  });
+  if (problems.length) throw new ContentError(`content/sensors.yaml has a problem:\n${problems.map((p) => "  - " + p).join("\n")}`);
+
   const text = (f: string) => readFileSync(path.join(dir, f), "utf8");
   return {
-    yard, plants, quests, badges, rules,
+    yard, plants, probes, quests, badges, rules,
     prompts: { explain: text("prompts/explain.md"), ask: text("prompts/ask.md"), extractRules: text("prompts/extract-rules.md") },
     rulesSourceText: text("rules/fresno-source.txt"),
   };

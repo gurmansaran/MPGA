@@ -1,8 +1,10 @@
 // The running yard: sensor history, runs, quests and XP, kept in memory.
 // The simulator and mock timer feed it until real hardware takes over a zone.
+// Real probe readings also live in the sensor store (SQLite), so a restart
+// loads them back; everything else here starts fresh with each run.
 
 import { MockController } from "./adapters/mockController.js";
-import { parseEcowitt } from "./adapters/ecowitt.js";
+import type { GatewayPost } from "./adapters/ecowitt.js";
 import type { Content, ZoneConfig } from "./content.js";
 import { detect, lastRuleBreak, type ZoneData } from "./core/detectors.js";
 import { game, type LedgerEvent } from "./core/game.js";
@@ -11,6 +13,9 @@ import { parityOf, seasonAt, todayRules, type Parity } from "./core/rules.js";
 import type { Insight, InsightType, Proposal, Reading, Run, WeatherDay } from "./core/types.js";
 import { expectedRise, runResponse, statusOf, zoneParams, medianBetween } from "./core/zoneModel.js";
 import { STEP_MIN, Simulator } from "./sim/simulator.js";
+import { currentSpan, probeSpans, spanAt, spansForZone, type ProbeSpan } from "./sensors/probes.js";
+import { flagSeries, type FlagKind } from "./sensors/quality.js";
+import type { SensorStore } from "./sensors/store.js";
 import { DAY, HOUR, MIN, addDaysKey, dateKey, formatDay, formatWhen, keyToMs } from "./time.js";
 import { normalDay, type Weather } from "./weather.js";
 
@@ -40,6 +45,7 @@ export interface Quest {
 
 export interface WorldOptions {
   weather: Weather;
+  store?: SensorStore;    // real readings and calibrations; without it, nothing is saved
   clock?: () => number;   // wall-clock time, for tests
   historyDays?: number;
   seed?: number;
@@ -71,16 +77,21 @@ export class World {
   asked = new Map<string, Proposal>();
   log: { t: number; text: string }[] = [];
   gateway: { lastPostReal?: number; stationtype?: string; channels: Record<number, { m: number; battery?: number }>; unmapped: number[] } = { channels: {}, unmapped: [] };
+  readonly spans: ProbeSpan[];
+  readonly store?: SensorStore;
   private t: number;
   private clock: () => number;
 
   constructor(readonly content: Content, opts: WorldOptions) {
     this.clock = opts.clock ?? Date.now;
     this.weather = opts.weather;
+    this.store = opts.store;
+    this.spans = probeSpans(content.probes);
     this.parity = parityOf(content.yard.address.number);
     this.controller = new MockController(content.yard);
     this.sim = new Simulator(content.yard.zones, content.plants, opts.seed ?? 15);
     for (const z of content.yard.zones) this.zones.set(z.id, { readings: [], runs: [], source: "sim" });
+    this.loadSaved();
     const now = this.now();
     this.t = Math.floor((now - (opts.historyDays ?? 14) * DAY) / STEP) * STEP;
     this.historyStart = this.t;
@@ -106,6 +117,38 @@ export class World {
     const w = stormDay && this.pastWeather.get(stormDay);
     if (w) this.pastWeather.set(stormDay, { ...w, rainIn: 0.35, et0In: 0.02 });
   }
+
+  /** Real readings and calibrations from the store: a zone whose probe has data starts live. */
+  private loadSaved() {
+    const store = this.store;
+    if (!store) return;
+    const real = this.realNow();
+    for (const zone of this.content.yard.zones) {
+      if (!currentSpan(this.spans, zone.id, real)) continue;
+      const rows = spansForZone(this.spans, zone.id)
+        .flatMap((s) => store.readings({ channel: s.channel, from: Math.max(s.from, real - 35 * DAY), to: Math.min(s.to, real + 1) }))
+        .sort((a, b) => a.receivedAt - b.receivedAt);
+      if (!rows.length) continue;
+      const zs = this.zones.get(zone.id)!;
+      zs.source = "live";
+      zs.readings = rows.map((r) => ({ t: r.receivedAt, m: r.m, batt: r.battery ?? undefined }));
+      zs.lastPostReal = rows[rows.length - 1].receivedAt;
+      zs.battery = [...rows].reverse().find((r) => r.battery !== null)?.battery ?? undefined;
+    }
+    for (const [zoneId, full] of store.calibrations()) {
+      const zs = this.zones.get(zoneId);
+      if (zs) zs.calibratedFull = full;
+    }
+    const gw = store.gateways()[0];
+    if (gw) {
+      this.gateway.lastPostReal = gw.lastSeen;
+      this.gateway.stationtype = gw.stationtype ?? gw.model ?? undefined;
+    }
+    for (const r of store.latestByChannel()) this.gateway.channels[r.channel] = { m: r.m, battery: r.battery ?? undefined };
+  }
+
+  /** The channel of the probe in this zone right now, if any. */
+  channelOf(zoneId: string) { return currentSpan(this.spans, zoneId, this.realNow())?.channel; }
 
   weatherFor(key: string): WeatherDay { return this.pastWeather.get(key) ?? this.weather.day(key); }
 
@@ -157,10 +200,10 @@ export class World {
 
   // ---- inputs from the outside world -------------------------------------------------
 
-  /** A post from the Ecowitt gateway. Zones whose channel reports switch to live data. */
-  ingest(form: Record<string, string>) {
+  /** A post from the Ecowitt gateway, already parsed (and saved, when there's a store).
+   *  Zones whose probe reports switch to live data. */
+  ingest(post: GatewayPost) {
     this.advance();
-    const post = parseEcowitt(form);
     const now = this.now(), real = this.realNow();
     this.gateway.lastPostReal = real;
     this.gateway.stationtype = post.stationtype ?? post.model;
@@ -168,7 +211,8 @@ export class World {
     const updated: string[] = [];
     for (const [ch, r] of post.channels) {
       this.gateway.channels[ch] = r;
-      const zone = this.content.yard.zones.find((z) => z.sensor_channel === ch);
+      const zoneId = spanAt(this.spans, ch, real)?.zone;
+      const zone = zoneId ? this.zoneConfig(zoneId) : undefined;
       if (!zone) { this.gateway.unmapped.push(ch); continue; }
       const zs = this.zones.get(zone.id)!;
       if (zs.source !== "live") {
@@ -209,6 +253,7 @@ export class World {
     const value = full ?? zs.readings[zs.readings.length - 1]?.m;
     if (value === undefined) throw new Error("No reading yet to calibrate with");
     zs.calibratedFull = Math.round(value);
+    this.store?.setCalibration(zoneId, zs.calibratedFull, this.realNow());
     return zs.calibratedFull;
   }
 
@@ -266,8 +311,24 @@ export class World {
       return {
         zone, params: zoneParams(zone, this.content.plants, zs.calibratedFull),
         readings: zs.readings, runs: zs.runs, live: zs.source === "live", lastPostReal: zs.lastPostReal, battery: zs.battery,
+        dataFlags: zs.source === "live" ? this.recentFlags(zs.readings) : undefined,
       };
     });
+  }
+
+  /** Signs a real probe's numbers are wrong: the last 6 hours, judged against the last 4 days. */
+  private recentFlags(readings: Reading[]) {
+    const now = this.now();
+    let i = readings.length;
+    while (i > 0 && readings[i - 1].t > now - 4 * DAY) i--;
+    const recent = readings.slice(i);
+    const flags = flagSeries(recent.map((r) => ({ t: r.t, m: r.m, battery: r.batt })));
+    const out: { kind: FlagKind; at: number; m: number }[] = [];
+    recent.forEach((r, k) => {
+      if (r.t < now - 6 * HOUR) return;
+      for (const kind of flags[k]) if (kind !== "lowbatt") out.push({ kind, at: r.t, m: r.m });
+    });
+    return out;
   }
 
   pastWeatherList(): WeatherDay[] { return [...this.pastWeather.values()]; }
@@ -369,7 +430,7 @@ export class World {
         plant: plants[zone.plant].label, soil: soils[zone.soil].label, sprinkler: sprinklers[zone.sprinkler].label,
         moisture: last?.m ?? null, readingAt: last?.t ?? null, status: statusOf(last?.m, params),
         full: params.full, refill: params.refill, calibrated: zs.calibratedFull !== undefined,
-        battery: zs.battery ?? null, source: zs.source, channel: zone.sensor_channel ?? null,
+        battery: zs.battery ?? null, source: zs.source, channel: this.channelOf(zone.id) ?? null,
         flowGpm: zone.flow_gpm, minutes: zone.minutes,
         nextRun: next ? { start: next.start, when: formatWhen(next.start), minutes: next.minutes, skipped: next.skipped } : null,
         spark,

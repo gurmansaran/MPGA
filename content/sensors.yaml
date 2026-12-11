@@ -1,0 +1,24 @@
+# Which WH51 probe sits where, and since when.
+#
+# STUDENTS: every probe has a channel number (1 to 16), shown in the Ecowitt
+# app and printed on the probe's sticker. Add a line each time you put a probe
+# in the ground or move it. Never delete old lines: MPGA uses them to know
+# which zone earlier readings belong to, so moving a probe from the pot to the
+# quad lawn keeps the pot's readings with the pot.
+#
+#   channel:  the probe's channel number
+#   zone:     a zone id from yard.yaml, or leave it out if the probe isn't in a zone
+#             (on a shelf, in a test pot that isn't one of the zones)
+#   since:    when it went in, as "YYYY-MM-DD" or "YYYY-MM-DD HH:MM" (Fresno time)
+#   until:    optional, when it came out
+#   depth_in: how deep the probe's metal blades are, in inches
+#   note:     anything worth remembering (who placed it, what's nearby)
+#
+# The four lines below are the DEMO set-up: until a probe reports, its zone
+# shows simulated data. Replace them with where the probes really go.
+
+probes:
+  - { channel: 1, zone: garden,     since: "2026-12-01", depth_in: 4, note: "First probe. Demo day: a pot of garden soil" }
+  - { channel: 2, zone: front-lawn, since: "2026-12-01", depth_in: 4, note: "Planned spot, not placed yet" }
+  - { channel: 3, zone: quad-lawn,  since: "2026-12-01", depth_in: 4, note: "Planned spot, not placed yet" }
+  - { channel: 4, zone: courtyard,  since: "2026-12-01", depth_in: 6, note: "Planned spot, not placed yet" }

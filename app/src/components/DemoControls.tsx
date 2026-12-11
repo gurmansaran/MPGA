@@ -14,6 +14,7 @@ export function DemoControls() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const rainOn = state?.forecast[1]?.source === "demo";
+  if (state?.demo === false) return null;   // the hosted server has them off
 
   const run = async (key: string, action: string, body?: object) => {
     setBusy(key);

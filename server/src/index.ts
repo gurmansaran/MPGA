@@ -1,5 +1,15 @@
-// MPGA server: one laptop runs this, the phone app talks to it over Wi-Fi, and
-// the Ecowitt gateway posts sensor readings to /e/<token>.
+// MPGA server: runs on a laptop for the demo, or on a hosted machine around the
+// clock. The phone app talks to it, and the Ecowitt gateway posts sensor
+// readings to /e/<token>.
+//
+// Settings (environment variables, all optional on a laptop):
+//   PORT                 default 8787
+//   MPGA_DATA            folder for the sensor database (default server/data)
+//   MPGA_GATEWAY_TOKEN   the secret in the gateway's path (default: yard.yaml's gateway.token)
+//   MPGA_APP_TOKEN       if set, the app must send it ("Server token" in Settings)
+//   MPGA_DEMO=0          turns the demo controls (time travel, pretend faults) off
+//   MPGA_OFFLINE=1       no weather download
+//   ANTHROPIC_API_KEY    turns Claude on
 
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
@@ -10,6 +20,9 @@ import { fileURLToPath } from "node:url";
 import { aiAvailable, ask, explain, extractRules, type ChatTurn } from "./ai/claude.js";
 import { ContentError, loadContent, type Content } from "./content.js";
 import { checkRun } from "./core/rules.js";
+import { sameSecret } from "./sensors/ingest.js";
+import { sensorRoutes } from "./sensors/routes.js";
+import { SensorStore } from "./sensors/store.js";
 import { MIN, addDaysKey, dateKey } from "./time.js";
 import { Weather } from "./weather.js";
 import { World } from "./world.js";
@@ -17,6 +30,8 @@ import { World } from "./world.js";
 const PORT = Number(process.env.PORT ?? 8787);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OFFLINE = process.env.MPGA_OFFLINE === "1";
+const DEMO = process.env.MPGA_DEMO !== "0";
+const APP_TOKEN = process.env.MPGA_APP_TOKEN || undefined;
 
 let content: Content;
 try {
@@ -26,10 +41,12 @@ try {
   throw e;
 }
 
+const gatewayToken = process.env.MPGA_GATEWAY_TOKEN || content.yard.gateway.token;
+const store = new SensorStore();
 const { lat, lon } = content.yard.location;
 const weather = new Weather(lat, lon, path.resolve(here, "../.cache"), OFFLINE);
 await weather.refresh();
-let world = new World(content, { weather });
+let world = new World(content, { weather, store });
 setInterval(() => world.advance(), MIN);
 setInterval(() => void weather.refresh(), 3 * 60 * MIN);
 
@@ -44,8 +61,32 @@ const app = new Hono();
 app.use("/api/*", cors());
 app.onError((err, c) => c.json({ error: err.message }, 400));
 
+// On a hosted server anyone can reach /api, so the app must show the token.
+// (The CSV export also takes ?token=, so a browser can download it.)
+app.use("/api/*", async (c, next) => {
+  if (!APP_TOKEN || c.req.method === "OPTIONS") return next();
+  const given = c.req.header("authorization")?.replace(/^Bearer\s+/i, "") ?? (c.req.path === "/api/sensors/export.csv" ? c.req.query("token") : undefined) ?? "";
+  if (!sameSecret(given, APP_TOKEN)) return c.json({ error: "This server needs its token: add it in Settings" }, 401);
+  return next();
+});
+
+// Claude costs money per question: at most 30 calls per 10 minutes from one address.
+const calls = new Map<string, number[]>();
+const claudeLimit = async (c: any, next: () => Promise<void>) => {
+  const who = c.req.header("fly-client-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  const now = Date.now();
+  const recent = (calls.get(who) ?? []).filter((t) => now - t < 10 * MIN);
+  if (recent.length >= 30) return c.json({ error: "Too many questions for Claude just now: try again in a few minutes" }, 429);
+  recent.push(now);
+  calls.set(who, recent);
+  return next();
+};
+app.use("/api/ask", claudeLimit);
+app.use("/api/rules/extract", claudeLimit);
+app.use("/api/insights/:key/explain", claudeLimit);
+
 app.get("/", (c) => c.text("MPGA server is running. The app reads /api/state."));
-app.get("/api/state", (c) => c.json({ ...world.state(), ai: { available: aiAvailable() } }));
+app.get("/api/state", (c) => c.json({ ...world.state(), ai: { available: aiAvailable() }, demo: DEMO }));
 
 app.get("/api/zones/:id/history", (c) => {
   const h = world.history(c.req.param("id"), Number(c.req.query("days") ?? 14));
@@ -100,6 +141,7 @@ app.get("/api/controller/log", (c) => c.json({ log: [...world.log].reverse().sli
 
 // Demo controls: time travel, weather and pretend faults.
 app.post("/api/demo/:action", async (c) => {
+  if (!DEMO) return c.json({ error: "Demo controls are off on this server (MPGA_DEMO=0)" }, 403);
   const body = await readBody(c);
   switch (c.req.param("action")) {
     case "fast-forward": world.fastForward(Math.min(24 * 14, Math.max(1, Number(body.hours ?? 24)))); break;
@@ -110,29 +152,27 @@ app.post("/api/demo/:action", async (c) => {
     }
     case "break-head": world.sim.breakHead(String(body.zoneId)); break;
     case "fix-head": world.sim.fixHead(String(body.zoneId)); break;
-    case "reset": weather.clearOverrides(); world = new World(content, { weather }); break;
+    case "reset": weather.clearOverrides(); world = new World(content, { weather, store }); break;
     default: return c.json({ error: "Unknown demo action" }, 404);
   }
   return c.json({ ok: true, now: world.now() });
 });
 
-// The Ecowitt gateway: Weather Services > Customized > Ecowitt protocol, path /e/<token>.
-const gateway = async (c: any) => {
-  if (c.req.param("token") !== content.yard.gateway.token) return c.text("wrong token", 403);
-  const form = await c.req.parseBody();
-  const fields: Record<string, string> = {};
-  for (const [k, v] of Object.entries(form)) if (typeof v === "string") fields[k] = v;
-  const result = world.ingest(fields);
-  console.log(`gateway: ${result.updated.length ? "updated " + result.updated.join(", ") : "no mapped channels"}${result.unmapped.length ? `; unmapped channels ${result.unmapped.join(", ")}` : ""}`);
-  return c.text("ok");
-};
-app.post("/e/:token", gateway);
-app.post("/e/:token/", gateway);
+// The Ecowitt gateway (Weather Services > Customized > Ecowitt protocol, path /e/<token>)
+// and the sensor data API.
+sensorRoutes(app, { store, content, world: () => world, gateway: { token: gatewayToken, allow: content.yard.gateway.allow } });
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => { store.close(); process.exit(0); });
+}
 
 serve({ fetch: app.fetch, port: PORT, hostname: "0.0.0.0" }, () => {
   const ips = Object.values(networkInterfaces()).flat().filter((n) => n && n.family === "IPv4" && !n.internal).map((n) => n!.address);
   console.log(`\nMPGA server on port ${PORT}`);
-  for (const ip of ips) console.log(`  App:     http://${ip}:${PORT}\n  Gateway: server ${ip}, port ${PORT}, path /e/${content.yard.gateway.token}`);
+  const shownToken = process.env.MPGA_GATEWAY_TOKEN ? "<MPGA_GATEWAY_TOKEN>" : gatewayToken;
+  for (const ip of ips) console.log(`  App:     http://${ip}:${PORT}\n  Gateway: server ${ip}, port ${PORT}, path /e/${shownToken}`);
+  console.log(`  Data:    ${store.file}`);
+  console.log(`  Demo controls: ${DEMO ? "on" : "off"}; app token: ${APP_TOKEN ? "required" : "not required"}`);
   console.log(`  Weather: ${weather.status.source}${weather.status.error ? ` (${weather.status.error})` : ""}`);
   console.log(`  Claude:  ${aiAvailable() ? "on" : "off (set ANTHROPIC_API_KEY to turn on)"}\n`);
 });

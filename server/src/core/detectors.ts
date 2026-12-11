@@ -3,6 +3,7 @@
 // (evidence) so Claude, or the fallback text, can explain it honestly.
 
 import type { RulesConfig, ZoneConfig } from "../content.js";
+import type { FlagKind } from "../sensors/quality.js";
 import { DAY, HOUR, MIN, addDaysKey, dateKey, andList, formatDay, formatWhen, keyToMs, possessive } from "../time.js";
 import { checkRun, type Parity } from "./rules.js";
 import type { Insight, Reading, Run, WeatherDay, ZoneParams } from "./types.js";
@@ -16,6 +17,7 @@ export interface ZoneData {
   live: boolean;            // readings come from a real WH51
   lastPostReal?: number;    // wall-clock time of the last real reading
   battery?: number;         // volts
+  dataFlags?: { kind: FlagKind; at: number; m: number }[];  // recent signs a real probe's numbers are wrong
 }
 
 export interface DetectInput {
@@ -140,9 +142,24 @@ export function detect(input: DetectInput): Insight[] {
     // D1: a real sensor stopped reporting.
     if (zd.live && zd.lastPostReal !== undefined && input.realNow - zd.lastPostReal > THRESHOLDS.staleMinutes * MIN) {
       out.push({
-        key: `D1:${zone.id}`, type: "D1", zoneId: zone.id, severity: "warn", at: zd.lastPostReal,
+        key: `D1:${zone.id}`, type: "D1", zoneId: zone.id, severity: "info", at: zd.lastPostReal,
         summary: `${possessive(zone.name)} sensor hasn't reported for ${Math.round((input.realNow - zd.lastPostReal) / MIN)} minutes.`,
         evidence: { zone: zone.name, minutesSilent: Math.round((input.realNow - zd.lastPostReal) / MIN) },
+      });
+    }
+
+    // D3: a real probe's numbers look wrong (see sensors/quality.ts).
+    const bad = zd.live ? (zd.dataFlags ?? []).filter((f) => f.kind !== "lowbatt" && f.kind !== "clock") : [];
+    if (bad.length) {
+      const latest = bad.filter((x) => x.at === bad[bad.length - 1].at);
+      const f = latest.find((x) => x.kind === "range") ?? latest.find((x) => x.kind === "jump") ?? latest[0];
+      const what = f.kind === "range" ? (f.m <= 0 ? `reads ${f.m}%: is it out of the soil?` : `reads ${f.m}%: is it sitting in water?`)
+        : f.kind === "jump" ? `dropped suddenly to ${f.m}%: was it pulled out or knocked?`
+        : `has read exactly ${f.m}% for 3 days: is it still working?`;
+      out.push({
+        key: `D3:${zone.id}`, type: "D3", zoneId: zone.id, severity: "info", at: f.at,
+        summary: `${possessive(zone.name)} probe ${what}`,
+        evidence: { zone: zone.name, problem: f.kind, reading: f.m, when: formatWhen(f.at) },
       });
     }
 

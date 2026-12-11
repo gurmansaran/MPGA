@@ -9,6 +9,8 @@
     "server": "npm start --workspace server",
     "test": "npm test --workspace server",
     "typecheck": "npm run typecheck --workspace server",
-    "app": "npm start --prefix app"
+    "app": "npm start --prefix app",
+    "fake-gateway": "npm run fake-gateway --workspace server --",
+    "rebuild": "npm run rebuild --workspace server"
   }
 }

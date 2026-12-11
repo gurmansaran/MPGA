@@ -2,7 +2,7 @@
 
 export type Status = "thirsty" | "ok" | "wet" | "soggy" | "unknown";
 export type Severity = "info" | "warn" | "urgent";
-export type InsightType = "O1" | "O2" | "O3" | "F1" | "F2" | "D1" | "D2" | "R1";
+export type InsightType = "O1" | "O2" | "O3" | "F1" | "F2" | "D1" | "D2" | "D3" | "R1";
 
 export interface Zone {
   id: string;
@@ -116,6 +116,55 @@ export interface YardState {
   controller: { name: string; schedule: string; next: { start: number; when: string; zones: { zoneId: string; minutes: number; skipped: boolean }[] }[] };
   gateway: { connected: boolean; lastPostSecondsAgo: number | null; stationtype: string | null; channels: Record<string, { m: number; battery?: number }>; unmapped: number[] };
   ai: { available: boolean };
+  demo?: boolean;
+}
+
+// ---- the Sensors screen (/api/sensors) ----
+
+export type FlagKind = "range" | "jump" | "stuck" | "lowbatt" | "clock";
+
+export interface SensorGateway {
+  id: string;
+  model: string | null;
+  stationtype: string | null;
+  freq: string | null;
+  lastSeen: number;
+  lastSeenText: string;
+  secondsAgo: number;
+  intervalSeconds: number | null;
+  posts24h: number;
+  coverage24h: number | null;
+  allowed: boolean;
+}
+
+export interface SensorChannel {
+  channel: number;
+  zone: string | null;
+  zoneName: string | null;
+  probe: { since: number; sinceText: string; depthIn: number | null; note: string | null } | null;
+  last: { t: number; when: string; secondsAgo: number; m: number; ad: number | null; battery: number | null; flags: FlagKind[] } | null;
+  readings24h: number;
+  coverage24h: number | null;
+  days: { date: string; coverage: number | null; readings: number }[];
+  spark: { t: number; m: number }[];
+  flags: { kind: FlagKind; text: string; count: number; lastAt: number; when: string }[];
+}
+
+export interface SensorsOverview {
+  now: number;
+  gateways: SensorGateway[];
+  channels: SensorChannel[];
+  posts24h: Record<"received" | "ok" | "duplicate" | "rejected" | "error", number>;
+  allowList: string[] | null;
+}
+
+export interface RawPost {
+  id: number;
+  when: string;
+  gateway: string | null;
+  status: "received" | "ok" | "duplicate" | "rejected" | "error";
+  reason: string | null;
+  body: string;
 }
 
 export interface History {

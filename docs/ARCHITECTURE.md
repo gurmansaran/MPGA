@@ -6,7 +6,21 @@ Status: draft, 11 Dec 2026. MPGA (Make Plants Great Again) is the Edison High Sc
 
 A mentor builds the core; the students own the idea and make small changes through content files. The app is called **MPGA (Make Plants Great Again)**. The demo samples the **Edison High School grounds** (540 E California Ave, an even-numbered address). It runs on one laptop: a simulator stands in for the probes until they arrive, and a mock timer stands in for the school's sprinkler controller. The decision core is the real one, so nothing built this week is thrown away. The 4-minute video and the 10-page report are not part of this build.
 
-**Status, Fri Dec 11:** the server and the phone app are built and tested (see the [README](../README.md) to run them). Still to do: hardware hook-up when it arrives, the students' content changes, a Claude API key on the laptop, and a rehearsal.
+**Status, Fri Dec 11:** the server and the phone app are built and tested (see the [README](../README.md) to run them). The sensor data pipeline is built too: every gateway post is archived in SQLite, organised per probe and per zone, checked for quality, and served to the app's Sensors screen and as CSV; the same server can be hosted on Fly.io to record around the clock. Still to do: hardware hook-up when it arrives, deploying the hosted server (needs a Fly.io account), the students' content changes, a Claude API key on the laptop, and a rehearsal. After Tuesday: recommendations beyond skips (water N minutes with cycle-and-soak, new timer minutes) and controller commands, each approved by a person.
+
+### Sensor data pipeline (built Dec 11)
+
+| Step | What happens | Where |
+|---|---|---|
+| Receive | `POST /e/<token>`: token checked in constant time, forms only, 32 KB cap, `PASSKEY` and `dateutc` required, optional allow list of gateway ids | `server/src/sensors/ingest.ts` |
+| Archive | The body is saved untouched in `raw_posts` before parsing; status ok / duplicate / rejected / error. Posts that can't be read still get 200 | `server/src/sensors/store.ts` |
+| Parse | `soilmoistureN`, `soiladN` (raw, units undocumented), `soilbattN`, channels 1–16, gateway model, firmware, band and clock | `server/src/adapters/ecowitt.ts` |
+| De-duplicate | Same gateway time, or under 10 s after the last post | `store.duplicateOf` |
+| Organise | One row per probe per post in `readings`; zones attached when read, from dated lines in `content/sensors.yaml`, so a moved probe's history stays with its old zone | `server/src/sensors/probes.ts`, `view.ts` |
+| Check quality | range (0 / 100), sudden drop, stuck 3 days, low battery, gateway clock; coverage per day from the measured upload interval. A bad live probe raises finding D3 | `server/src/sensors/quality.ts` |
+| Serve | `/api/sensors`, `/api/sensors/readings` (raw, 5 min, hourly, daily), `/api/sensors/export.csv`, `/api/sensors/raw`; the app's Sensors screen | `server/src/sensors/routes.ts`, `app/src/app/sensors.tsx` |
+| Keep | Live zones and calibrations load back from the database at start. `npm run rebuild` re-parses the archive | `server/src/world.ts`, `server/scripts/rebuild.ts` |
+| Host | `fly.toml` + `server/Dockerfile`: one always-on machine, 1 GB volume, plain http on port 80 for the gateway, app token required, demo controls off | README "Hosting" |
 
 ### What the demo shows
 
@@ -37,8 +51,8 @@ The planner proposes skipping Wednesday's run (the city rule, about 816 gal) and
 | Area | Demo (Dec 15) | Full system (spring 2027) |
 |---|---|---|
 | Sensors | Simulator; live WH51 probes take over their zones when the gateway posts | WH51 probes in every zone |
-| Ingest | Gateway posts straight to the laptop on the same hotspot | HTTP relay in the cloud |
-| Backend | One Node + TypeScript server; data kept in memory, rebuilt at each start | Supabase + worker |
+| Ingest | Gateway posts to the laptop on the same hotspot, or to the same server hosted on Fly.io | HTTP relay in the cloud |
+| Backend | One Node + TypeScript server; probe readings in SQLite, the simulation rebuilt at each start | Supabase + worker |
 | Sprinklers | Mock timer behind the same adapter interface | Rachio API |
 | Weather | NWS forecast; ET₀ from NWS temperatures (Hargreaves); saved forecast or Fresno averages when offline | Same, plus CIMIS station ET₀ |
 | Rules | Fresno only, hand-entered and checked; both seasons shown | Curated library, many cities |
