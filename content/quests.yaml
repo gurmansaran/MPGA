@@ -23,7 +23,8 @@ O3:
   title: Let the rain do the watering in {zone}
   xp: 20
   steps:
-    - Turn on rain skips so MPGA can cancel runs after a storm.
+    - When rain is coming, approve MPGA's rain skip on the Yard screen.
+    - Ask the grounds crew whether the timer has a rain sensor or rain delay.
 F1:
   title: Check the sprinkler heads in {zone}
   xp: 50
@@ -31,7 +32,7 @@ F1:
   steps:
     - Ask the grounds crew to run {zone} for two minutes.
     - Look for heads that don't pop up, spray sideways or gush water.
-    - Clean or replace the bad head, then tap "Fixed it".
+    - Clean or replace the bad head, then tap "I did it".
     - MPGA checks the next run. If the soil responds, you get the bonus.
 F2:
   title: Hunt for a leak in {zone}

@@ -2,10 +2,13 @@
   "name": "mpga",
   "private": true,
   "description": "MPGA (Make Plants Great Again): soil-moisture irrigation app for the Edison High School team",
-  "workspaces": ["server"],
+  "workspaces": [
+    "server"
+  ],
   "scripts": {
-    "server": "npm run dev --workspace server",
+    "server": "npm start --workspace server",
     "test": "npm test --workspace server",
-    "typecheck": "npm run typecheck --workspace server"
+    "typecheck": "npm run typecheck --workspace server",
+    "app": "npm start --prefix app"
   }
 }

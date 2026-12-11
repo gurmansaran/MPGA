@@ -47,6 +47,14 @@ export interface WorldOptions {
 
 const STEP = STEP_MIN * MIN;
 
+function dayTicks(from: number, to: number) {
+  const out: { t: number; label: string }[] = [];
+  for (let key = addDaysKey(dateKey(from), 1); keyToMs(key) <= to; key = addDaysKey(key, 1)) {
+    out.push({ t: keyToMs(key), label: formatDay(keyToMs(key, 12)).split(", ")[1] });
+  }
+  return out;
+}
+
 export class World {
   readonly parity: Parity;
   readonly controller: MockController;
@@ -415,7 +423,10 @@ export class World {
       points,
       runs: zd.runs.filter((r) => inRange(r.start)).map((r) => ({ ...r, when: formatWhen(r.start), gallons: Math.round(r.minutes * zd.zone.flow_gpm) })),
       skipped: this.skipped.filter((s) => s.zoneId === zoneId && inRange(s.start)).map((s) => ({ ...s, when: formatWhen(s.start) })),
-      rain: this.pastWeatherList().filter((w) => w.rainIn > 0 && keyToMs(w.date) >= from - DAY).map((w) => ({ date: w.date, rainIn: w.rainIn, label: formatDay(keyToMs(w.date, 12)) })),
+      rain: this.pastWeatherList().filter((w) => w.rainIn > 0 && keyToMs(w.date) >= from - DAY)
+        .map((w) => ({ date: w.date, start: keyToMs(w.date), rainIn: w.rainIn, label: formatDay(keyToMs(w.date, 12)) })),
+      // Local midnights, labelled on the server so the app needn't know Fresno's time zone.
+      days: dayTicks(from, now),
     };
   }
 }
